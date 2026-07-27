@@ -1,0 +1,46 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "evatar-voice"
+version = "0.1.0"
+description = "Local-first LiveKit voice interaction foundation"
+requires-python = ">=3.11"
+dependencies = [
+  "pydantic>=2.7,<3",
+  "pydantic-settings>=2.7,<3",
+]
+
+[project.optional-dependencies]
+runtime = [
+  "livekit-agents>=1.6,<1.7",
+  "livekit-api>=1.0,<2",
+  "livekit-plugins-silero>=1.6,<1.7",
+  "livekit-plugins-openai>=1.6,<1.7",
+  "numpy>=1.26,<3",
+  "faiss-cpu>=1.8,<2",
+  "speechbrain>=1.0,<2",
+  "openwakeword>=0.6,<1",
+  "fastapi>=0.115,<1",
+  "uvicorn>=0.30,<1",
+]
+dev = ["pytest>=8,<9", "pytest-asyncio>=0.23,<1", "mypy>=1.10,<2", "ruff>=0.6,<1"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/evatar"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-ra"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+warn_unused_ignores = true

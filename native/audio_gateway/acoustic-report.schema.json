@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Evatar native audio acoustic report",
+  "type": "object",
+  "required": [
+    "sample_rate",
+    "samples",
+    "erle_db",
+    "noise_reduction_db",
+    "near_end_attenuation_db",
+    "output_rms_dbfs",
+    "output_peak_dbfs"
+  ],
+  "properties": {
+    "sample_rate": {"const": 48000},
+    "samples": {"type": "integer", "minimum": 1},
+    "erle_db": {"type": "number"},
+    "noise_reduction_db": {"type": "number"},
+    "near_end_attenuation_db": {"type": "number"},
+    "output_rms_dbfs": {"type": "number"},
+    "output_peak_dbfs": {"type": "number", "maximum": 0},
+    "processing_p95_ms": {"type": "number", "minimum": 0}
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,6 @@
+import("//webrtc.gni")
+
+rtc_static_library("evatar_audio_processing") {
+  complete_static_lib = true
+  deps = [ "//modules/audio_processing" ]
+}

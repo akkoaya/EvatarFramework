@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Evatar Voice</title>
+    <style>
+      body { font: 16px system-ui, sans-serif; max-width: 720px; margin: 3rem auto; padding: 0 1rem; }
+      button, select { font: inherit; padding: .5rem .75rem; margin-right: .5rem; }
+      #status { margin-top: 1rem; white-space: pre-wrap; }
+    </style>
+  </head>
+  <body>
+    <h1>Evatar Voice</h1>
+    <label>Conversation mode
+      <select id="mode"><option value="continuous">Continuous</option><option value="wake_each_turn">Wake each turn</option></select>
+    </label>
+    <button id="start">Start microphone</button>
+    <button id="stop" disabled>Stop</button>
+    <p id="status">Idle</p>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

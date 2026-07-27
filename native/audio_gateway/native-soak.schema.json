@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Evatar native audio soak report",
+  "type": "object",
+  "required": [
+    "duration_seconds",
+    "capture_frames",
+    "sequence_gaps",
+    "reconnects",
+    "ipc_latency_p95_ms",
+    "gateway_capture_drops",
+    "gateway_render_drops",
+    "gateway_underruns",
+    "process_rss_growth_bytes"
+  ],
+  "properties": {
+    "duration_seconds": {"type": "number", "exclusiveMinimum": 0},
+    "capture_frames": {"type": "integer", "minimum": 0},
+    "sequence_gaps": {"type": "integer", "minimum": 0},
+    "reconnects": {"type": "integer", "minimum": 0},
+    "ipc_latency_p95_ms": {"type": "number", "minimum": 0},
+    "gateway_capture_drops": {"type": "integer", "minimum": 0},
+    "gateway_render_drops": {"type": "integer", "minimum": 0},
+    "gateway_underruns": {"type": "integer", "minimum": 0},
+    "process_rss_growth_bytes": {"type": "integer", "minimum": 0}
+  },
+  "additionalProperties": false
+}
