@@ -37,3 +37,39 @@ Renamed the repository into a reusable LiveKit-native EvatarFramework SDK and re
 ### Next Steps
 
 - None - task complete
+
+
+## Session 2: Remote provider integrations and operations console
+
+**Date**: 2026-07-29
+**Task**: Remote provider integrations and operations console
+**Branch**: `main`
+
+### Summary
+
+Refocused EvatarFramework on encrypted URL-based ASR/LLM/TTS providers, rebuilt the React operations console and diagnostic labs, removed bundled model deployment, and updated runtime/deployment/spec documentation. Verified backend and frontend quality gates plus desktop/mobile rendering.
+
+### Main Changes
+
+- Detailed change bullets were not supplied; see the summary above.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `ba22313` | (see git log) |
+| `9c03b14` | (see git log) |
+| `52235b5` | (see git log) |
+| `3e0b2ce` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
