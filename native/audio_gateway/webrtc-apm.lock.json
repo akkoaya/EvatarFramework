@@ -1,8 +1,8 @@
 {
   "repository": "https://webrtc.googlesource.com/src.git",
   "revision": "3710345e71ad3a7c1f4ed4efef152fd4fc24869a",
-  "gn_target": "//evatar_apm:evatar_audio_processing",
-  "library": "obj/evatar_apm/evatar_audio_processing.lib",
+  "gn_target": "//evatar_framework_apm:evatar_framework_audio_processing",
+  "library": "obj/evatar_framework_apm/evatar_framework_audio_processing.lib",
   "overlay": "webrtc/BUILD.gn",
-  "overlay_sha256": "8f3520f98fc1e4b5268ce51f1fd7c3b914c0e094ec86b002f0f548a9c948b33f"
+  "overlay_sha256": "1925bc76dcce0201dc0300fd4bf93bb2eeccfe93e5227cfbb0c2f4281922485d"
 }

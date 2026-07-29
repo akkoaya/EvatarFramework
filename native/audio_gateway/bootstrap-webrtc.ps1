@@ -52,7 +52,7 @@ $overlayHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $overlaySource).Hash
 if ($overlayHash -ne $lock.overlay_sha256) {
   throw "WebRTC overlay checksum mismatch; expected $($lock.overlay_sha256), found $overlayHash"
 }
-$overlayRoot = Join-Path $resolvedSource "evatar_apm"
+$overlayRoot = Join-Path $resolvedSource "evatar_framework_apm"
 New-Item -ItemType Directory -Force -Path $overlayRoot | Out-Null
 Copy-Item -LiteralPath $overlaySource -Destination (Join-Path $overlayRoot "BUILD.gn") -Force
 New-Item -ItemType Directory -Force -Path $OutputRoot | Out-Null
@@ -74,7 +74,7 @@ $manifest = @{
   library = $library
   library_sha256 = (Get-FileHash -Algorithm SHA256 -LiteralPath $library).Hash.ToLowerInvariant()
 }
-$manifest | ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $resolvedOutput "evatar-apm-build.json")
+$manifest | ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $resolvedOutput "evatar-framework-apm-build.json")
 Copy-Item -LiteralPath (Join-Path $resolvedSource "LICENSE") -Destination (Join-Path $resolvedOutput "WEBRTC-LICENSE") -Force
 Write-Output "WEBRTC_APM_INCLUDE_DIR=$resolvedSource"
 Write-Output "WEBRTC_APM_LIBRARY=$library"

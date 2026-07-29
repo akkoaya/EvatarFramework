@@ -3,8 +3,12 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from evatar.memory import MemoryStore, UserProfile
-from evatar.speaker import RegistrationSession, SessionSpeakerTracker, SpeakerStore
+from evatar_framework.providers.memory.store import MemoryStore, UserProfile
+from evatar_framework.providers.speaker.store import (
+    RegistrationSession,
+    SessionSpeakerTracker,
+    SpeakerStore,
+)
 
 
 class _FakeFaissIndex:

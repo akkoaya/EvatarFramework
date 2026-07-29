@@ -1,4 +1,4 @@
-from evatar import models
+from evatar_framework.tooling import models
 
 
 def test_model_cli_routes_wake_download(monkeypatch) -> None:

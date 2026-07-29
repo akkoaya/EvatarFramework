@@ -1,11 +1,11 @@
-#include "evatar/protocol.hpp"
+#include "evatar_framework/protocol.hpp"
 
 #include <algorithm>
 #include <bit>
 #include <cstring>
 #include <type_traits>
 
-namespace evatar::audio {
+namespace evatar_framework::audio {
 namespace {
 constexpr std::array<std::byte, 4> kMagic{std::byte{'E'}, std::byte{'V'}, std::byte{'A'}, std::byte{'F'}};
 
@@ -64,7 +64,7 @@ Frame decode_frame(std::span<const std::byte> wire) {
   if (version != kProtocolVersion || header_bytes != kHeaderBytes || payload_bytes != kFrameBytes ||
       sample_rate != kSampleRate || channels != kChannels || samples != kSamplesPerFrame ||
       source_value < 1 || source_value > 3) {
-    throw ProtocolError("protocol v2 contract mismatch");
+    throw ProtocolError("protocol v3 contract mismatch");
   }
   Frame frame;
   frame.source = static_cast<Source>(source_value);
@@ -75,4 +75,4 @@ Frame decode_frame(std::span<const std::byte> wire) {
   std::copy_n(wire.begin() + static_cast<std::ptrdiff_t>(offset), kFrameBytes, frame.pcm.begin());
   return frame;
 }
-}  // namespace evatar::audio
+}  // namespace evatar_framework::audio

@@ -5,9 +5,13 @@ from typing import Any
 import pytest
 from livekit import rtc
 
-from evatar.config import Settings
-from evatar.native_client import ApplianceAudioParticipant
-from evatar.native_signals import NativeSignal, NativeSignalKind, encode_native_signal
+from evatar_framework.core.config import Settings
+from evatar_framework.integrations.native_audio.client import ApplianceAudioParticipant
+from evatar_framework.integrations.native_audio.signals import (
+    NativeSignal,
+    NativeSignalKind,
+    encode_native_signal,
+)
 
 
 class FakeGateway:
@@ -41,7 +45,7 @@ def packet(
     kind: rtc.ParticipantKind.ValueType = rtc.ParticipantKind.PARTICIPANT_KIND_AGENT,
 ) -> SimpleNamespace:
     return SimpleNamespace(
-        topic="evatar.audio.control",
+        topic="evatar.framework.audio.control",
         data=encode_native_signal(signal).encode(),
         participant=SimpleNamespace(identity=identity, kind=kind),
     )

@@ -13,4 +13,4 @@ RUN --mount=type=cache,target=/root/.cache/pip \
     python -m pip install /tmp/wheels/*.whl && \
     python -m pip install ".[asr-worker]" && \
     rm -rf /tmp/wheels
-CMD ["python", "-m", "uvicorn", "evatar.paraformer_worker:app", "--host", "0.0.0.0", "--port", "9001"]
+CMD ["python", "-m", "uvicorn", "evatar_framework.workers.paraformer:app", "--host", "0.0.0.0", "--port", "9001"]

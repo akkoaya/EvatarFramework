@@ -1,6 +1,6 @@
 import math
 
-from evatar.acoustic import analyze, build_echo_fixture
+from evatar_framework.tooling.acoustic import analyze, build_echo_fixture
 
 
 def test_acoustic_report_measures_known_gain() -> None:

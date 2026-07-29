@@ -2,9 +2,9 @@ import json
 
 import pytest
 
-from evatar.audio import AudioFrame, AudioSource
-from evatar.errors import AudioContractError
-from evatar.gateway import (
+from evatar_framework.core.audio import AudioFrame, AudioSource
+from evatar_framework.core.errors import AudioContractError
+from evatar_framework.integrations.native_audio.gateway import (
     ControlKind,
     ControlMessage,
     GatewayBridge,
@@ -20,6 +20,7 @@ def test_gateway_encodes_versioned_frame_payload() -> None:
     )
     payload = bridge.encode(frame)
     assert payload[:4] == b"EVAF"
+    assert int.from_bytes(payload[4:6], "little") == 3
     assert len(payload) == 1008
     assert bridge.decode(payload) == frame
 
@@ -47,6 +48,6 @@ def test_control_message_is_length_prefixed_and_validated() -> None:
 
 def test_control_message_rejects_boolean_and_negative_epochs() -> None:
     with pytest.raises(AudioContractError):
-        decode_control(b'{"version":2,"kind":"ready","stream_epoch":true}')
+        decode_control(b'{"version":3,"kind":"ready","stream_epoch":true}')
     with pytest.raises(AudioContractError):
         encode_control(ControlMessage(ControlKind.READY, -1, {}))

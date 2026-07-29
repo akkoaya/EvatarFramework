@@ -1,5 +1,5 @@
-#include "evatar/pipe_server.hpp"
-#include "evatar/protocol.hpp"
+#include "evatar_framework/pipe_server.hpp"
+#include "evatar_framework/protocol.hpp"
 
 #include <windows.h>
 
@@ -36,8 +36,8 @@ bool write_all(HANDLE handle, const void* data, std::size_t size) {
 }  // namespace
 
 int main() {
-  using namespace evatar::audio;
-  const std::wstring prefix = L"evatar.audio.test." + std::to_wstring(GetCurrentProcessId());
+  using namespace evatar_framework::audio;
+  const std::wstring prefix = L"evatar.framework.audio.test." + std::to_wstring(GetCurrentProcessId());
   PipeServer server(prefix);
   bool connected{};
   std::thread accept([&] { connected = server.connect(); });
@@ -65,14 +65,14 @@ int main() {
   assert(write_all(render, render_wire.data(), render_wire.size()));
   assert(server.read_render().value().source == Source::tts_playback);
 
-  const std::string outbound = "{\"version\":2,\"kind\":\"ready\",\"stream_epoch\":2,\"payload\":{}}";
+  const std::string outbound = "{\"version\":3,\"kind\":\"ready\",\"stream_epoch\":2,\"payload\":{}}";
   assert(server.write_control(outbound));
   std::uint32_t length{};
   assert(read_all(control, &length, sizeof(length)) && length == outbound.size());
   std::string body(length, '\0');
   assert(read_all(control, body.data(), body.size()) && body == outbound);
 
-  const std::string inbound = "{\"version\":2,\"kind\":\"shutdown\",\"stream_epoch\":2,\"payload\":{}}";
+  const std::string inbound = "{\"version\":3,\"kind\":\"shutdown\",\"stream_epoch\":2,\"payload\":{}}";
   length = static_cast<std::uint32_t>(inbound.size());
   assert(write_all(control, &length, sizeof(length)) && write_all(control, inbound.data(), inbound.size()));
   assert(server.read_control().value() == inbound);

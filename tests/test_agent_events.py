@@ -1,12 +1,16 @@
 import json
 
-from evatar.events import (
-    SESSION_EVENT_TOPIC,
+import pytest
+
+from evatar_framework.core.errors import EventContractError
+from evatar_framework.core.events import (
+    DEFAULT_SESSION_EVENT_TOPIC,
     AgentSessionEventProjector,
     EventKind,
+    decode_session_event,
     encode_session_event,
 )
-from evatar.wakeword import WakeDetector
+from evatar_framework.providers.wakeword.openwakeword import WakeDetector
 
 
 def test_wake_detector_threshold() -> None:
@@ -41,7 +45,7 @@ def test_projected_event_has_stable_livekit_data_contract() -> None:
     event = AgentSessionEventProjector("room-1").wake_detected(source="browser")
     payload = json.loads(encode_session_event(event))
 
-    assert SESSION_EVENT_TOPIC == "evatar.session.events"
+    assert DEFAULT_SESSION_EVENT_TOPIC == "evatar.framework.session.events"
     assert payload == {
         "version": 1,
         "event_id": event.event_id,
@@ -51,3 +55,13 @@ def test_projected_event_has_stable_livekit_data_contract() -> None:
         "name": "wake_detected",
         "payload": {"source": "browser"},
     }
+
+    decoded = decode_session_event(encode_session_event(event))
+    assert decoded == event
+    with pytest.raises(TypeError):
+        decoded.payload["source"] = "mutated"  # type: ignore[index]
+
+
+def test_session_event_decoder_rejects_unknown_versions() -> None:
+    with pytest.raises(EventContractError):
+        decode_session_event('{"version":2}')

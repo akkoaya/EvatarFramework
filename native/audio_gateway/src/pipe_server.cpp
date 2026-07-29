@@ -1,4 +1,4 @@
-#include "evatar/pipe_server.hpp"
+#include "evatar_framework/pipe_server.hpp"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -11,7 +11,7 @@
 #include <mutex>
 #include <vector>
 
-namespace evatar::audio {
+namespace evatar_framework::audio {
 class PipeServer::Impl {
  public:
   explicit Impl(std::wstring value) : prefix(std::move(value)) {}
@@ -178,4 +178,4 @@ std::optional<Frame> PipeServer::read_render() { return impl_->read_render(); }
 std::optional<std::string> PipeServer::read_control() { return impl_->read_control(); }
 bool PipeServer::write_control(std::string_view json) { return impl_->write_control(json); }
 std::string PipeServer::error() const { return impl_->get_error(); }
-}  // namespace evatar::audio
+}  // namespace evatar_framework::audio

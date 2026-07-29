@@ -1,0 +1,134 @@
+# mypy: disable-error-code="import-not-found,no-untyped-def,untyped-decorator"
+from dataclasses import asdict
+from pathlib import Path
+from threading import Lock
+
+from ..core.config import Settings, WakeMode
+from ..integrations.livekit.tokens import create_room_token
+from ..providers.memory.store import MemoryStore, UserProfile
+from ..providers.speaker.store import RegistrationSession, SpeakerStore
+
+
+def create_app(settings: Settings | None = None):
+    """Create the optional localhost API without importing FastAPI in core workers."""
+    try:
+        from fastapi import FastAPI, HTTPException
+        from fastapi.responses import FileResponse
+        from fastapi.staticfiles import StaticFiles
+        from pydantic import BaseModel, Field
+    except ImportError as exc:
+        raise RuntimeError("fastapi is required for the localhost web API") from exc
+
+    config = settings or Settings()
+    config.ensure_data_dir()
+    memory = MemoryStore(config.data_dir / "memory.sqlite3")
+    speakers = SpeakerStore(config.data_dir / "speakers", config.speaker_embedding_dim)
+    registrations: dict[str, RegistrationSession] = {}
+    registration_lock = Lock()
+    app = FastAPI(title="EvatarFramework Reference API", version="0.1.0")
+
+    class ProfileRequest(BaseModel):
+        user_id: str = Field(min_length=1, max_length=128)
+        display_name: str = Field(min_length=1, max_length=128)
+        preferences: dict[str, object] = Field(default_factory=dict)
+
+    class TokenRequest(BaseModel):
+        identity: str = Field(min_length=1, max_length=128)
+        wake_mode: WakeMode
+
+    class RegistrationRequest(BaseModel):
+        user_id: str = Field(min_length=1, max_length=128)
+
+    class EmbeddingRequest(BaseModel):
+        embedding: list[float]
+
+    web_root = Path(__file__).resolve().parents[3] / "examples" / "browser-voice-client"
+    dist_root = config.web_dist_dir
+    if (dist_root / "assets").exists():
+        app.mount("/assets", StaticFiles(directory=dist_root / "assets"), name="assets")
+
+    @app.get("/", include_in_schema=False)
+    def index():
+        built = dist_root / "index.html"
+        return FileResponse(built if built.exists() else web_root / "index.html")
+
+    @app.get("/health")
+    def health() -> dict[str, str]:
+        return {"status": "ok", "service": "evatar-framework"}
+
+    @app.get("/api/config")
+    def public_config() -> dict[str, object]:
+        return {"wake_mode": config.wake_mode, "wake_word": config.wake_word, "memory_enabled": config.memory_enabled}
+
+    @app.post("/api/token")
+    def create_token(request: TokenRequest) -> dict[str, str]:
+        try:
+            token = create_room_token(
+                config,
+                identity=request.identity,
+                client="browser",
+                wake_mode=request.wake_mode,
+            )
+        except RuntimeError as exc:
+            raise HTTPException(status_code=503, detail="livekit-api is not installed") from exc
+        return {
+            "token": token,
+            "url": config.livekit_public_url,
+            "room": config.livekit_room,
+            "session_event_topic": config.session_event_topic,
+        }
+
+    @app.put("/api/users")
+    def upsert_user(request: ProfileRequest) -> dict[str, object]:
+        profile = UserProfile(request.user_id, request.display_name, request.preferences)
+        memory.upsert_user(profile)
+        return asdict(profile)
+
+    @app.get("/api/users/{user_id}")
+    def get_user(user_id: str) -> dict[str, object]:
+        profile = memory.get_user(user_id)
+        if profile is None:
+            raise HTTPException(status_code=404, detail="user not found")
+        return asdict(profile)
+
+    @app.delete("/api/users/{user_id}")
+    def delete_user(user_id: str) -> dict[str, bool]:
+        memory.delete_user(user_id)
+        speakers.delete(user_id)
+        return {"deleted": True}
+
+    @app.post("/api/registrations")
+    def start_registration(request: RegistrationRequest) -> dict[str, object]:
+        with registration_lock:
+            registrations[request.user_id] = RegistrationSession(request.user_id, config.registration_utterances)
+        return {"user_id": request.user_id, "required": config.registration_utterances, "collected": 0}
+
+    @app.post("/api/registrations/{user_id}/embeddings")
+    def add_embedding(user_id: str, request: EmbeddingRequest) -> dict[str, object]:
+        with registration_lock:
+            registration = registrations.get(user_id)
+            if registration is None:
+                raise HTTPException(status_code=404, detail="registration not found")
+            collected = registration.add(request.embedding)
+            return {"user_id": user_id, "collected": collected, "complete": registration.complete}
+
+    @app.post("/api/registrations/{user_id}/complete")
+    def complete_registration(user_id: str) -> dict[str, bool]:
+        with registration_lock:
+            registration = registrations.get(user_id)
+            if registration is None:
+                raise HTTPException(status_code=404, detail="registration not found")
+            try:
+                registration.commit(speakers)
+            except ValueError as exc:
+                raise HTTPException(status_code=409, detail=str(exc)) from exc
+            registrations.pop(user_id, None)
+        return {"registered": True}
+
+    @app.delete("/api/registrations/{user_id}")
+    def cancel_registration(user_id: str) -> dict[str, bool]:
+        with registration_lock:
+            cancelled = registrations.pop(user_id, None) is not None
+        return {"cancelled": cancelled}
+
+    return app

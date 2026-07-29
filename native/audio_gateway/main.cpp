@@ -1,9 +1,9 @@
-#include "evatar/audio_processor.hpp"
-#include "evatar/bounded_queue.hpp"
-#include "evatar/lifecycle.hpp"
-#include "evatar/pipe_server.hpp"
-#include "evatar/protocol.hpp"
-#include "evatar/wasapi.hpp"
+#include "evatar_framework/audio_processor.hpp"
+#include "evatar_framework/bounded_queue.hpp"
+#include "evatar_framework/lifecycle.hpp"
+#include "evatar_framework/pipe_server.hpp"
+#include "evatar_framework/protocol.hpp"
+#include "evatar_framework/wasapi.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -15,19 +15,19 @@
 
 namespace {
 using namespace std::chrono_literals;
-using evatar::audio::BoundedQueue;
-using evatar::audio::Frame;
+using evatar_framework::audio::BoundedQueue;
+using evatar_framework::audio::Frame;
 
 void print_contract() {
-  std::cout << "evatar-audio-gateway protocol=" << evatar::audio::kProtocolVersion
-            << " sample_rate=" << evatar::audio::kSampleRate
-            << " channels=" << evatar::audio::kChannels
-            << " frame_bytes=" << evatar::audio::kFrameBytes << '\n';
+  std::cout << "evatar-framework-audio-gateway protocol=" << evatar_framework::audio::kProtocolVersion
+            << " sample_rate=" << evatar_framework::audio::kSampleRate
+            << " channels=" << evatar_framework::audio::kChannels
+            << " frame_bytes=" << evatar_framework::audio::kFrameBytes << '\n';
 }
 
 std::string event_json(std::string_view kind, std::uint64_t epoch,
                        std::string_view payload = "{}") {
-  return "{\"version\":2,\"kind\":\"" + std::string(kind) +
+  return "{\"version\":3,\"kind\":\"" + std::string(kind) +
          "\",\"stream_epoch\":" + std::to_string(epoch) +
          ",\"payload\":" + std::string(payload) + "}";
 }
@@ -40,8 +40,8 @@ bool has_control_kind(std::string_view body, std::string_view kind) {
 }
 
 bool has_control_version(std::string_view body) {
-  return body.find("\"version\":2") != std::string_view::npos ||
-         body.find("\"version\": 2") != std::string_view::npos;
+  return body.find("\"version\":3") != std::string_view::npos ||
+         body.find("\"version\": 3") != std::string_view::npos;
 }
 
 std::size_t parse_size(const wchar_t* value, std::size_t minimum, std::size_t maximum,
@@ -62,14 +62,14 @@ int wmain(int argc, wchar_t** argv) {
     return 0;
   }
   if (argc > 1 && std::wstring(argv[1]) == L"--list-devices") {
-    for (const auto& endpoint : evatar::audio::list_active_endpoints()) {
+    for (const auto& endpoint : evatar_framework::audio::list_active_endpoints()) {
       std::wcout << (endpoint.capture ? L"capture" : L"render") << L'\t' << endpoint.id << L'\n';
     }
     return 0;
   }
-#ifndef EVATAR_WITH_WEBRTC
+#ifndef EVATAR_FRAMEWORK_WITH_WEBRTC
   std::cerr << "Pinned official WebRTC AudioProcessing is unavailable; refusing passthrough audio. "
-               "Run bootstrap-webrtc.ps1 and configure EVATAR_WITH_WEBRTC=ON.\n";
+               "Run bootstrap-webrtc.ps1 and configure EVATAR_FRAMEWORK_WITH_WEBRTC=ON.\n";
   return 2;
 #elif !defined(_WIN32)
   std::cerr << "The native gateway requires Windows WASAPI.\n";
@@ -95,18 +95,18 @@ int wmain(int argc, wchar_t** argv) {
     return 4;
   }
 
-  evatar::audio::AudioProcessor readiness_probe;
+  evatar_framework::audio::AudioProcessor readiness_probe;
   if (!readiness_probe.ready()) {
     std::cerr << readiness_probe.error() << '\n';
     return 5;
   }
   print_contract();
 
-  evatar::audio::Lifecycle lifecycle(std::chrono::milliseconds{retry_initial_ms},
+  evatar_framework::audio::Lifecycle lifecycle(std::chrono::milliseconds{retry_initial_ms},
                                      std::chrono::milliseconds{retry_maximum_ms});
   std::atomic_bool shutdown{};
   while (!shutdown) {
-    evatar::audio::PipeServer pipes(argc == 4 ? argv[3] : L"evatar.audio");
+    evatar_framework::audio::PipeServer pipes(argc == 4 ? argv[3] : L"evatar.framework.audio");
     std::cout << "state=waiting_ipc\n";
     if (!pipes.connect()) {
       std::cerr << pipes.error() << '\n';
@@ -141,7 +141,7 @@ int wmain(int argc, wchar_t** argv) {
           connected = false;
           break;
         }
-        if (!render_accepting || frame->source != evatar::audio::Source::tts_playback ||
+        if (!render_accepting || frame->source != evatar_framework::audio::Source::tts_playback ||
             frame->stream_epoch < active_epoch.load()) {
           continue;
         }
@@ -180,13 +180,13 @@ int wmain(int argc, wchar_t** argv) {
                                    "{\"gateway\":\"windows-wasapi\"}"));
     while (connected && !shutdown) {
       std::cout << "state=opening_devices\n";
-      auto processor = std::make_unique<evatar::audio::AudioProcessor>();
+      auto processor = std::make_unique<evatar_framework::audio::AudioProcessor>();
       if (!processor->ready()) {
         std::cerr << processor->error() << '\n';
         shutdown = true;
         break;
       }
-      evatar::audio::WasapiPair wasapi(argv[1], argv[2]);
+      evatar_framework::audio::WasapiPair wasapi(argv[1], argv[2]);
       const auto next_epoch = lifecycle.stream_epoch() + 1;
       std::atomic_uint64_t capture_sequence{};
       std::atomic_bool processing_failed{};
@@ -194,7 +194,7 @@ int wmain(int argc, wchar_t** argv) {
       bool render_started = false;
       const bool started = wasapi.start(
           [&](Frame& frame) {
-            frame.source = evatar::audio::Source::microphone;
+            frame.source = evatar_framework::audio::Source::microphone;
             frame.stream_epoch = next_epoch;
             frame.sequence = capture_sequence++;
             if (!processor->process_capture(frame, wasapi.stream_delay_ms())) {
@@ -222,7 +222,7 @@ int wmain(int argc, wchar_t** argv) {
             consecutive_underruns = 0;
             frame = std::move(*queued);
             Frame reference = frame;
-            reference.source = evatar::audio::Source::render_reference;
+            reference.source = evatar_framework::audio::Source::render_reference;
             if (!processor->process_reverse(reference)) {
               processing_failed = true;
               return false;

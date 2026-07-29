@@ -1,204 +1,186 @@
-# Evatar Voice Foundation
+# EvatarFramework
 
-This repository contains the local-first voice foundation for a LiveKit-based
-digital human. The core slice runs without a GPU or LiveKit server: settings,
-structured logging, 10 ms audio contracts, wake/session state, SQLite memory,
-speaker-store persistence, typed AgentSession event projections, and tests.
+EvatarFramework is a reusable, LiveKit-native framework for real-time voice
+interaction. It provides stable audio, event, configuration, error, provider,
+and LiveKit integration boundaries while leaving product UX, avatars,
+characters, prompts, and business behavior to downstream applications.
+
+The repository contains both an installable Python SDK and a runnable reference
+stack. LiveKit Agents AgentSession is the sole owner of turn detection, history,
+model orchestration, playback, interruption, and idle behavior. EvatarFramework
+does not implement a second conversation state machine.
+
+## Architecture
+
+~~~text
+downstream application / reference browser
+                    |
+          framework event contracts
+                    |
+       LiveKit integration + AgentSession
+        /          |          |          \
+      ASR          LLM        TTS       optional providers
+        \          |          /          wake/speaker/memory
+             reference runtime
+
+optional Windows endpoint adapter:
+WASAPI <-> AEC3/NS/AGC2 <-> named pipes <-> LiveKit participant
+~~~
+
+Package ownership follows one direction:
+
+- evatar_framework.core: lightweight stable contracts; no LiveKit, model,
+  FastAPI, PyTorch, FAISS, sherpa-onnx, CUDA, or native dependency.
+- evatar_framework.integrations: supported LiveKit and optional native-audio
+  integration APIs.
+- evatar_framework.providers: replaceable reference provider adapters.
+- evatar_framework.runtime: runnable reference Agent and token/health API.
+- evatar_framework.workers: local model worker entry points.
+- evatar_framework.tooling: model preparation, validation, acoustic, and
+  soak-test tools.
+- examples/browser-voice-client: neutral Chrome voice client proving browser
+  audio and LiveKit behavior. It is not an Evatar product frontend.
+
+Future digital-human application Evatar belongs in a separate repository. It
+should depend on a pinned evatar-framework release, subscribe to framework
+events, and own rendering, animation, persona, assets, and navigation.
+
+See [the architecture boundary](docs/architecture.md) and
+[the breaking migration guide](docs/migration-to-framework.md) for the complete
+contract map.
+
+## Public API
+
+Only the symbols exported from evatar_framework are stable core contracts:
+
+~~~python
+from evatar_framework import (
+    AudioFrame,
+    AudioSource,
+    EventKind,
+    FrameworkError,
+    SessionEvent,
+    Settings,
+    decode_session_event,
+    encode_session_event,
+)
+~~~
+
+LiveKit and provider APIs are supported through explicit imports from
+evatar_framework.integrations and evatar_framework.providers. Runtime, worker,
+and tooling modules are reference implementation details and are not part of
+the stable top-level SDK surface.
+
+Events are immutable, versioned, and serializable without importing the Agent
+runtime. The default reliable LiveKit topic is
+evatar.framework.session.events; it is configurable through
+EVATAR_FRAMEWORK_SESSION_EVENT_TOPIC. Events do not include raw audio or full
+transcripts by default.
 
 ## Development
 
-```powershell
+~~~powershell
 python -m pip install -e ".[dev]"
+python -m ruff check src tests
+python -m mypy src
 python -m pytest -q
-```
+python -m compileall src tests
+npm --prefix examples/browser-voice-client ci
+npm --prefix examples/browser-voice-client run build
+~~~
 
-Optional runtime dependencies are installed with `.[runtime]`. Prepare the
-immutable model artifacts into the repository's ignored `models/` directory
-before starting Compose. This is the only step permitted to download model
-data; it writes the runtime lock that Compose verifies before any worker starts.
+Install .[runtime] for the reference LiveKit runtime, .[asr-worker] for the
+Streaming Paraformer worker, .[identity] for ECAPA/FAISS support, and .[models]
+for model preparation.
 
-```powershell
+## Reference Providers
+
+The checked-in reference profile demonstrates these replaceable providers:
+
+- CPU streaming ASR: sherpa-onnx Streaming Paraformer.
+- LLM: an OpenAI-compatible endpoint, tested with Ollama/Qwen and vLLM.
+- GPU TTS: CosyVoice2 behind the reference worker API.
+- VAD: the official LiveKit Silero plugin.
+- Wake word: openWakeWord.
+- Optional identity: SpeechBrain ECAPA-TDNN with FAISS.
+
+Model artifacts live under the ignored models/ directory. Only
+models/manifest.json is tracked. Prepare and lock artifacts with:
+
+~~~powershell
 python -m pip install -e ".[models]"
-python -m evatar.prepare_models
-```
+python -m evatar_framework.tooling.prepare_models
+python -m evatar_framework.tooling.models lock --model-dir models --manifest models/manifest.json --output models/runtime-lock.json
+python -m evatar_framework.tooling.models verify --model-dir models --lock models/runtime-lock.json --manifest models/manifest.json
+~~~
 
-The command shows live per-file progress including resumed bytes, total size,
-percentage, transfer speed, and ETA. Existing `.part` files are resumed with an
-HTTP Range request; checksum verification and extraction are reported as
-separate stages so the command does not appear stalled after a download.
+For fixed-voice CosyVoice2, place an authorized 16 kHz mono reference WAV at
+models/voice/prompt.wav and set EVATAR_FRAMEWORK_TTS_PROMPT_TEXT to its exact
+transcript. The WAV remains untracked.
 
-The default Qwen source is the pinned AutoRound W4A16 repository
-`kaitchup/Qwen3.5-4B-autoround-W4A16`. It is compatible with the official
-vLLM runtime and is prepared as a fixed multi-file snapshot under
-`models\qwen3.5-4b-autoround`. CosyVoice uses ModelScope. The sherpa-onnx
-Paraformer archive remains on its upstream release because the ModelScope
-FunASR Paraformer is not compatible with this project's sherpa-onnx runtime.
+## Reference Runtime
 
-ModelScope exposes CosyVoice through its `master` branch rather than an
-immutable Git commit. The checked-in manifest records that source branch while
-the generated `runtime-lock.json` pins the downloaded required files by
-SHA-256. Do not reuse an old lock after downloading a changed ModelScope
-snapshot; regenerate it with `python -m evatar.models lock`.
-ModelScope's temporary cache is placed under `models\_modelscope-cache`, never
-under the Windows C: drive.
+Copy .env.example to .env only when overriding defaults. The local reference
+services can run directly:
 
-CosyVoice2-0.5B does not ship a usable zero-shot prompt WAV. Before starting
-the TTS container, place one authorized fixed-voice 16 kHz mono WAV at
-`models\voice\prompt.wav` and set its exact transcript in
-`EVATAR_TTS_PROMPT_TEXT`. This file is ignored by Git and is not included in
-the downloaded CosyVoice model package.
+~~~powershell
+python -m uvicorn evatar_framework.workers.paraformer:app --host 127.0.0.1 --port 9001
+python -m uvicorn evatar_framework.workers.cosyvoice:app --host 127.0.0.1 --port 9002
+python -m evatar_framework.runtime.agent dev
+python -m uvicorn evatar_framework.runtime.web_app:app --host 127.0.0.1 --port 8000
+~~~
 
-If automatic preparation is interrupted, rerun `python -m evatar.prepare_models
---components llm`; it resumes each AutoRound Safetensors shard through HTTP
-Range requests and verifies the pinned artifact sizes and hashes before the
-runtime lock is written. Download CosyVoice2-0.5B into
-`models\cosyvoice2-0.5b` with:
+Ollama exposes its OpenAI-compatible API at http://127.0.0.1:11434/v1. The
+reference Qwen setting uses reasoning_effort=none so short voice turns return
+spoken assistant content promptly.
 
-```powershell
-modelscope download `
-  --model iic/CosyVoice2-0.5B `
-  --revision master `
-  --local_dir models\cosyvoice2-0.5b
-```
+The optional Docker profile provides LiveKit, the reference workers, Agent, and
+web API:
 
-Then generate and verify the lock required by Compose:
-
-```powershell
-python -m evatar.models lock `
-  --model-dir models `
-  --manifest models\manifest.json `
-  --output models\runtime-lock.json
-python -m evatar.models verify `
-  --model-dir models `
-  --lock models\runtime-lock.json `
-  --manifest models\manifest.json
-```
-
-Partial `.part` files are rejected. `model-check` intentionally prevents the
-model workers from starting until every locked artifact is complete.
-
-## Local model services
-
-The default development path runs CosyVoice2 and Ollama directly on Windows.
-Docker Compose remains available as an optional deployment path. The local TTS
-uses the `CosyVoice2` Conda environment and the pinned source checkout under
-`third_party\CosyVoice`:
-
-```powershell
-$env:PYTHONPATH = "$PWD\src;$PWD\third_party\CosyVoice;$PWD\third_party\CosyVoice\third_party\Matcha-TTS"
-$env:EVATAR_TTS_MODEL_DIR = "$PWD\models\cosyvoice2-0.5b"
-$env:EVATAR_TTS_PROMPT_WAV = "$PWD\models\voice\prompt.wav"
-$env:EVATAR_TTS_PROMPT_TEXT = "希望你以后能够做的比我还好呦。"
-$env:EVATAR_TTS_VOICE = "fixed"
-conda run --no-capture-output -n CosyVoice2 python -m uvicorn `
-  evatar.cosyvoice_worker:app --host 127.0.0.1 --port 9002
-```
-
-Ollama exposes its OpenAI-compatible endpoint at
-`http://127.0.0.1:11434/v1`. The default Agent settings use model
-`qwen3.5:4b` with `reasoning_effort=none`; disabling the reasoning stream is
-required so short voice responses are returned as assistant content instead
-of consuming the completion budget as hidden reasoning. Install or pull it
-before starting the Agent:
-
-```powershell
-ollama pull qwen3.5:4b
-```
-
-Set `EVATAR_LLM_URL` and `EVATAR_LLM_MODEL` to use another Ollama model.
-
-Copy `.env.example` to `.env` if the D:/ defaults need changing, then start the
-optional Compose browser deployment:
-
-```powershell
+~~~powershell
+docker compose -f deploy/livekit/docker-compose.yml config
 docker compose -f deploy/livekit/docker-compose.yml up --build --wait
-```
+~~~
 
-The browser client is then available at `http://127.0.0.1:8000`. Paraformer is
-an internal CPU-only streaming WebSocket worker; CosyVoice and the official
-`vllm/vllm-openai:v0.26.0` image stay
-on the private Compose network behind their LiveKit adapters. Override their
-private service URLs and model names through `EVATAR_ASR_*`, `EVATAR_TTS_*`,
-and `EVATAR_LLM_*` settings only for non-Compose development.
+The browser client is served at http://127.0.0.1:8000. Chrome owns microphone
+capture, playback, AEC, noise suppression, and automatic gain. Agent-side AEC
+must not be added to this path.
 
-LiveKit `AgentSession` is the sole conversation executor. Its state callbacks
-drive idle sleep, turn completion, interruption, and the typed events exposed
-for future avatar consumers. The browser and native wake gates only decide when
-audio may enter that session. Projected events are published as reliable LiveKit
-data messages on `evatar.session.events`; they contain lifecycle metadata but no
-raw audio or full transcript.
+## Optional Native Audio
 
-Download the selected wake model once while preparing the offline image:
+The Windows Native Gateway is an optional endpoint adapter, disabled by
+default. It owns fixed WASAPI endpoints and applies WebRTC AEC3, NS, and AGC2
+before publishing audio. It uses protocol v3 and the named pipes
+evatar.framework.audio.capture, evatar.framework.audio.render, and
+evatar.framework.audio.control.
 
-```powershell
-python -m evatar.models download-wake --name hey_jarvis
-```
+The gateway requires the immutable WebRTC revision and complete static library
+described by native/audio_gateway/webrtc-apm.lock.json. It fails closed when
+APM is missing:
 
-The browser publishes one microphone track with Chromium echo cancellation,
-noise suppression, and automatic gain control.
-
-The native gateway is not a passthrough fallback. Prepare the immutable official
-WebRTC checkout and build artifact first:
-
-```powershell
+~~~powershell
 native/audio_gateway/bootstrap-webrtc.ps1 -SourceRoot C:\src\webrtc
-cmake -S native/audio_gateway -B native/audio_gateway/build -G Ninja `
-  -DEVATAR_WITH_WEBRTC=ON `
-  -DWEBRTC_APM_INCLUDE_DIR=C:\src\webrtc `
-  -DWEBRTC_APM_LIBRARY=C:\path\from\bootstrap\audio_processing.lib
-cmake --build native/audio_gateway/build
-```
+cmake -S native/audio_gateway -B native/audio_gateway/build-msvc -DEVATAR_FRAMEWORK_WITH_WEBRTC=ON -DWEBRTC_APM_INCLUDE_DIR=C:\src\webrtc -DWEBRTC_APM_LIBRARY=C:\path\to\evatar_framework_audio_processing.lib
+cmake --build native/audio_gateway/build-msvc
+ctest --test-dir native/audio_gateway/build-msvc --output-on-failure
+~~~
 
-The checkout must match `native/audio_gateway/webrtc-apm.lock.json` exactly.
-The bootstrap never resolves a floating revision. Set `EVATAR_NATIVE_AUDIO_ENABLED=true`,
-`EVATAR_NATIVE_CAPTURE_ENDPOINT_ID`, and `EVATAR_NATIVE_RENDER_ENDPOINT_ID` to
-immutable Windows endpoint IDs. Native mode rejects partial configuration and
-must never substitute the current default device.
+Enable it only with complete EVATAR_FRAMEWORK_NATIVE_CAPTURE_ENDPOINT_ID and
+EVATAR_FRAMEWORK_NATIVE_RENDER_ENDPOINT_ID configuration. It never follows the
+Windows default device and never acts as an APM passthrough fallback.
 
-List the active immutable endpoint IDs with:
+## Extension Rules
 
-```powershell
-native/audio_gateway/build-msvc/audio_gateway.exe --list-devices
-```
+- Implement ASR, LLM, and TTS through LiveKit Agents contracts or official
+  plugins; do not introduce a parallel session/model executor.
+- Keep provider SDK imports at provider, worker, or runtime boundaries.
+- Project downstream state from versioned SessionEvent records rather than
+  reading internal Agent state.
+- Keep transport topics, provider endpoints, model names, participant
+  identities, and native pipe prefixes configurable.
+- Do not put avatar rendering, product UI, character assets, personas, or
+  product-specific policy into framework core APIs.
 
-After building APM and the gateway, `deploy/windows/start.ps1` starts the
-gateway and `python -m evatar.native_client` when native audio is enabled. The
-native participant joins as `appliance-audio`, performs openWakeWord detection
-locally, publishes only while awake, and renders only an Agent participant's
-audio. Capture, render, and control use three ACL-restricted named pipes.
-
-Generate an offline acoustic report from aligned 48 kHz mono PCM16 fixtures:
-
-```powershell
-native/audio_gateway/build-msvc/apm_fixture.exe fixtures/far.wav `
-  fixtures/capture.wav fixtures/processed.wav apm-report.json 80
-python -m evatar.acoustic --capture fixtures/capture.wav `
-  --output fixtures/processed.wav --near-end fixtures/near.wav `
-  --report acoustic-report.json
-```
-
-Reports follow `native/audio_gateway/acoustic-report.schema.json`. Fixture
-targets are ERLE >= 20 dB, stationary-noise reduction >= 8 dB, near-end
-attenuation <= 3 dB during double-talk, output RMS -20 +/- 3 dBFS, and output
-peak <= -1 dBFS. These fixture results do not replace target-room qualification.
-
-On the target appliance, run the default two-hour queue/IPC soak and retain its
-JSON report:
-
-```powershell
-python -m evatar.native_soak --duration-seconds 7200 --report native-soak.json
-```
-
-## Current native prerequisite
-
-Install the Visual Studio 2022 C++ workload before configuring
-`native/audio_gateway`. The Python and browser layers are fully testable without
-it; the gateway refuses to run until a pinned WebRTC APM checkout is supplied.
-
-Protocol, frame assembly, queue pressure, epoch recovery, WASAPI compilation,
-and fail-closed startup are covered without audio hardware. The production path
-opens only the configured endpoints, submits scheduled render frames to WebRTC
-APM before capture processing, and rebuilds device/APM state after invalidation.
-Real acoustic ERLE, delay, drift, double-talk, endpoint-loss recovery, and
-long-duration stability still require the target appliance and remain release
-gates.
+The framework is pre-release. The migration to evatar_framework,
+EVATAR_FRAMEWORK_*, protocol v3, and the new topics is intentionally breaking;
+no aliases for the former application namespace are provided.

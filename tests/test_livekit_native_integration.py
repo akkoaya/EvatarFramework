@@ -3,12 +3,14 @@ import os
 
 import pytest
 
-from evatar.config import Settings
-from evatar.tokens import create_room_token
+from evatar_framework.core.config import Settings
+from evatar_framework.integrations.livekit.tokens import create_room_token
 
 pytestmark = pytest.mark.skipif(
-    os.getenv("EVATAR_RUN_LIVEKIT_INTEGRATION") != "1",
-    reason="set EVATAR_RUN_LIVEKIT_INTEGRATION=1 with the local LiveKit server running",
+    os.getenv("EVATAR_FRAMEWORK_RUN_LIVEKIT_INTEGRATION") != "1",
+    reason=(
+        "set EVATAR_FRAMEWORK_RUN_LIVEKIT_INTEGRATION=1 with the local LiveKit server running"
+    ),
 )
 
 

@@ -1,4 +1,4 @@
-# Audio Gateway Protocol v2
+# EvatarFramework Audio Gateway Protocol v3
 
 All audio uses exactly 480 signed PCM16 mono samples at 48 kHz. The 48-byte
 little-endian header is followed by 960 PCM bytes:
@@ -9,7 +9,8 @@ monotonic_timestamp_ns:u64`.
 
 Sources are microphone `1`, render reference `2`, and TTS playback `3`.
 Capture, render, and duplex control use separate current-user named pipes:
-`evatar.audio.capture`, `evatar.audio.render`, and `evatar.audio.control`.
+`evatar.framework.audio.capture`, `evatar.framework.audio.render`, and
+`evatar.framework.audio.control`.
 Control records are a little-endian `u32` size followed by UTF-8 JSON with
 `version`, `kind`, `stream_epoch`, and `payload` fields.
 

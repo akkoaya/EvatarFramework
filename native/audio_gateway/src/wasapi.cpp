@@ -1,5 +1,5 @@
-#include "evatar/wasapi.hpp"
-#include "evatar/frame_assembler.hpp"
+#include "evatar_framework/wasapi.hpp"
+#include "evatar_framework/frame_assembler.hpp"
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -22,7 +22,7 @@
 using Microsoft::WRL::ComPtr;
 #endif
 
-namespace evatar::audio {
+namespace evatar_framework::audio {
 #ifdef _WIN32
 std::vector<EndpointInfo> list_active_endpoints() {
   std::vector<EndpointInfo> result;
@@ -304,4 +304,4 @@ int WasapiPair::stream_delay_ms() const {
   return impl_->device_period_ms + static_cast<int>(impl_->current_padding) * 1000 / kSampleRate;
 }
 std::string WasapiPair::error() const { return impl_->last_error; }
-}  // namespace evatar::audio
+}  // namespace evatar_framework::audio

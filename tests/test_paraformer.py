@@ -8,11 +8,11 @@ from livekit import rtc
 from livekit.agents import stt
 from websockets.asyncio.server import serve
 
-from evatar.asr_protocol import ASREventType, decode_event, encode_command
-from evatar.errors import AudioContractError
-from evatar.paraformer_engine import ParaformerEngine
-from evatar.paraformer_stt import StreamingParaformerSTT
-from evatar.paraformer_worker import create_app
+from evatar_framework.core.errors import AudioContractError
+from evatar_framework.providers.asr.paraformer_engine import ParaformerEngine
+from evatar_framework.providers.asr.paraformer_stt import StreamingParaformerSTT
+from evatar_framework.providers.asr.protocol import ASREventType, decode_event, encode_command
+from evatar_framework.workers.paraformer import create_app
 
 
 @dataclass

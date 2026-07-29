@@ -3,7 +3,7 @@ from collections.abc import Iterator
 import numpy as np
 from fastapi.testclient import TestClient
 
-from evatar.cosyvoice_worker import create_app
+from evatar_framework.workers.cosyvoice import create_app
 
 
 class _FakeSpeechEngine:

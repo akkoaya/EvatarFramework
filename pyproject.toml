@@ -3,9 +3,9 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "evatar-voice"
+name = "evatar-framework"
 version = "0.1.0"
-description = "Local-first LiveKit voice interaction foundation"
+description = "LiveKit-native interaction framework"
 requires-python = ">=3.11"
 dependencies = [
   "pydantic>=2.7,<3",
@@ -39,7 +39,7 @@ dev = ["pytest>=8,<9", "pytest-asyncio>=0.23,<1", "mypy>=1.10,<2", "ruff>=0.6,<1
 models = ["modelscope==1.20.0"]
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/evatar"]
+packages = ["src/evatar_framework"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

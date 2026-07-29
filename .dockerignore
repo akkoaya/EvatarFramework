@@ -8,6 +8,6 @@
 data
 models/*
 !models/manifest.json
-web/node_modules
-web/dist
+examples/browser-voice-client/node_modules
+examples/browser-voice-client/dist
 native/audio_gateway/build*

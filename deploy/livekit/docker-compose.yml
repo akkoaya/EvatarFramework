@@ -18,7 +18,7 @@ services:
     command:
       - python
       - -m
-      - evatar.models
+      - evatar_framework.tooling.models
       - verify
       - --model-dir
       - /models
@@ -27,7 +27,7 @@ services:
       - --manifest
       - /app/models/manifest.json
     volumes:
-      - "${EVATAR_MODEL_ROOT:-../../models}:/models:ro"
+      - "${EVATAR_FRAMEWORK_MODEL_ROOT:-../../models}:/models:ro"
     restart: "no"
 
   asr:
@@ -35,11 +35,11 @@ services:
       context: ../..
       dockerfile: deploy/docker/asr.Dockerfile
     environment:
-      EVATAR_ASR_MODEL_DIR: /models/paraformer
-      EVATAR_ASR_SAMPLE_RATE: "16000"
-      EVATAR_ASR_THREADS: "4"
+      EVATAR_FRAMEWORK_ASR_MODEL_DIR: /models/paraformer
+      EVATAR_FRAMEWORK_ASR_SAMPLE_RATE: "16000"
+      EVATAR_FRAMEWORK_ASR_THREADS: "4"
     volumes:
-      - "${EVATAR_MODEL_ROOT:-../../models}:/models:ro"
+      - "${EVATAR_FRAMEWORK_MODEL_ROOT:-../../models}:/models:ro"
     depends_on:
       model-check:
         condition: service_completed_successfully
@@ -57,12 +57,12 @@ services:
       context: ../..
       dockerfile: deploy/docker/cosyvoice.Dockerfile
     environment:
-      EVATAR_TTS_MODEL_DIR: /models/cosyvoice2-0.5b
-      EVATAR_TTS_VOICE: "${EVATAR_TTS_VOICE:-fixed}"
-      EVATAR_TTS_PROMPT_WAV: /models/voice/prompt.wav
-      EVATAR_TTS_PROMPT_TEXT: "${EVATAR_TTS_PROMPT_TEXT:-希望你以后能够做的比我还好呦。}"
+      EVATAR_FRAMEWORK_TTS_MODEL_DIR: /models/cosyvoice2-0.5b
+      EVATAR_FRAMEWORK_TTS_VOICE: "${EVATAR_FRAMEWORK_TTS_VOICE:-fixed}"
+      EVATAR_FRAMEWORK_TTS_PROMPT_WAV: /models/voice/prompt.wav
+      EVATAR_FRAMEWORK_TTS_PROMPT_TEXT: "${EVATAR_FRAMEWORK_TTS_PROMPT_TEXT:-希望你以后能够做的比我还好呦。}"
     volumes:
-      - "${EVATAR_MODEL_ROOT:-../../models}:/models:ro"
+      - "${EVATAR_FRAMEWORK_MODEL_ROOT:-../../models}:/models:ro"
     depends_on:
       model-check:
         condition: service_completed_successfully
@@ -91,10 +91,10 @@ services:
       - --max-num-seqs
       - "1"
       - --gpu-memory-utilization
-      - "${EVATAR_LLM_GPU_MEMORY_UTILIZATION:-0.45}"
+      - "${EVATAR_FRAMEWORK_LLM_GPU_MEMORY_UTILIZATION:-0.45}"
       - --enforce-eager
     volumes:
-      - "${EVATAR_MODEL_ROOT:-../../models}:/models:ro"
+      - "${EVATAR_FRAMEWORK_MODEL_ROOT:-../../models}:/models:ro"
     gpus: all
     depends_on:
       tts:
@@ -111,23 +111,23 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/app.Dockerfile
-    command: ["python", "-m", "evatar.agent", "dev"]
+    command: ["python", "-m", "evatar_framework.runtime.agent", "dev"]
     environment:
-      EVATAR_LIVEKIT_URL: ws://livekit:7880
-      EVATAR_LIVEKIT_PUBLIC_URL: ws://127.0.0.1:7880
-      EVATAR_LIVEKIT_API_KEY: devkey
-      EVATAR_LIVEKIT_API_SECRET: local-development-secret-change-me-32
-      EVATAR_ASR_URL: http://asr:9001
-      EVATAR_ASR_WS_URL: ws://asr:9001/v1/audio/transcriptions/stream
-      EVATAR_LLM_URL: http://llm:8080/v1
-      EVATAR_TTS_URL: http://tts:9002/v1
-      EVATAR_TTS_VOICE: "${EVATAR_TTS_VOICE:-fixed}"
-      EVATAR_DATA_DIR: /data
-      EVATAR_MODEL_DIR: /models
-      EVATAR_NATIVE_AUDIO_ENABLED: "false"
+      EVATAR_FRAMEWORK_LIVEKIT_URL: ws://livekit:7880
+      EVATAR_FRAMEWORK_LIVEKIT_PUBLIC_URL: ws://127.0.0.1:7880
+      EVATAR_FRAMEWORK_LIVEKIT_API_KEY: devkey
+      EVATAR_FRAMEWORK_LIVEKIT_API_SECRET: local-development-secret-change-me-32
+      EVATAR_FRAMEWORK_ASR_URL: http://asr:9001
+      EVATAR_FRAMEWORK_ASR_WS_URL: ws://asr:9001/v1/audio/transcriptions/stream
+      EVATAR_FRAMEWORK_LLM_URL: http://llm:8080/v1
+      EVATAR_FRAMEWORK_TTS_URL: http://tts:9002/v1
+      EVATAR_FRAMEWORK_TTS_VOICE: "${EVATAR_FRAMEWORK_TTS_VOICE:-fixed}"
+      EVATAR_FRAMEWORK_DATA_DIR: /data
+      EVATAR_FRAMEWORK_MODEL_DIR: /models
+      EVATAR_FRAMEWORK_NATIVE_AUDIO_ENABLED: "false"
     volumes:
-      - "${EVATAR_MODEL_ROOT:-../../models}:/models:ro"
-      - "${EVATAR_DATA_ROOT:-D:/Evatar/data}:/data"
+      - "${EVATAR_FRAMEWORK_MODEL_ROOT:-../../models}:/models:ro"
+      - "${EVATAR_FRAMEWORK_DATA_ROOT:-D:/EvatarFramework/data}:/data"
     depends_on:
       livekit:
         condition: service_started
@@ -143,17 +143,17 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/app.Dockerfile
-    command: ["python", "-m", "uvicorn", "evatar.web_app:app", "--host", "0.0.0.0", "--port", "8000"]
+    command: ["python", "-m", "uvicorn", "evatar_framework.runtime.web_app:app", "--host", "0.0.0.0", "--port", "8000"]
     environment:
-      EVATAR_LIVEKIT_URL: ws://livekit:7880
-      EVATAR_LIVEKIT_PUBLIC_URL: ws://127.0.0.1:7880
-      EVATAR_LIVEKIT_API_KEY: devkey
-      EVATAR_LIVEKIT_API_SECRET: local-development-secret-change-me-32
-      EVATAR_DATA_DIR: /data
-      EVATAR_WEB_DIST_DIR: /app/web/dist
-      EVATAR_NATIVE_AUDIO_ENABLED: "false"
+      EVATAR_FRAMEWORK_LIVEKIT_URL: ws://livekit:7880
+      EVATAR_FRAMEWORK_LIVEKIT_PUBLIC_URL: ws://127.0.0.1:7880
+      EVATAR_FRAMEWORK_LIVEKIT_API_KEY: devkey
+      EVATAR_FRAMEWORK_LIVEKIT_API_SECRET: local-development-secret-change-me-32
+      EVATAR_FRAMEWORK_DATA_DIR: /data
+      EVATAR_FRAMEWORK_WEB_DIST_DIR: /app/examples/browser-voice-client/dist
+      EVATAR_FRAMEWORK_NATIVE_AUDIO_ENABLED: "false"
     volumes:
-      - "${EVATAR_DATA_ROOT:-D:/Evatar/data}:/data"
+      - "${EVATAR_FRAMEWORK_DATA_ROOT:-D:/EvatarFramework/data}:/data"
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:

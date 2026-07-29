@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>EvatarFramework Voice Client</title>
+    <style>
+      :root { color-scheme: light; font: 15px/1.5 Inter, "Segoe UI", sans-serif; color: #17202a; background: #f4f6f7; }
+      * { box-sizing: border-box; }
+      body { margin: 0; min-height: 100vh; display: grid; grid-template-rows: auto 1fr auto; }
+      header, footer { padding: 18px clamp(20px, 5vw, 64px); border-color: #d5d8dc; border-style: solid; background: #fff; }
+      header { border-width: 0 0 1px; display: flex; align-items: baseline; justify-content: space-between; }
+      footer { border-width: 1px 0 0; color: #626567; }
+      h1 { margin: 0; font-size: 20px; letter-spacing: 0; }
+      main { width: min(760px, calc(100% - 40px)); margin: auto; padding: 48px 0; }
+      .status { min-height: 180px; display: grid; place-items: center; border-block: 1px solid #d5d8dc; margin-bottom: 32px; }
+      #status { margin: 0; font-size: clamp(28px, 7vw, 54px); font-weight: 600; letter-spacing: 0; }
+      [data-state="listening"] #status { color: #117864; }
+      [data-state="thinking"] #status { color: #7d6608; }
+      [data-state="speaking"] #status { color: #1f618d; }
+      [data-state="error"] #status { color: #a93226; font-size: 24px; }
+      .controls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+      label { display: grid; gap: 6px; color: #515a5a; }
+      select, button { min-height: 44px; border: 1px solid #aeb6bf; border-radius: 6px; background: #fff; color: inherit; font: inherit; padding: 8px 12px; }
+      .actions { display: flex; gap: 10px; margin-top: 24px; }
+      button { min-width: 120px; cursor: pointer; border-color: #1f618d; }
+      #start { color: #fff; background: #1f618d; }
+      button:disabled { cursor: default; opacity: .45; }
+      @media (max-width: 640px) { .controls { grid-template-columns: 1fr; } main { padding: 28px 0; } }
+    </style>
+  </head>
+  <body data-state="idle">
+    <header><h1>EvatarFramework Voice Client</h1><span>Reference</span></header>
+    <main>
+      <section class="status" aria-live="polite"><p id="status">Idle</p></section>
+      <section class="controls">
+        <label>Mode
+          <select id="mode"><option value="continuous">Continuous</option><option value="wake_each_turn">Wake each turn</option></select>
+        </label>
+        <label>Microphone<select id="microphone"><option value="">Default microphone</option></select></label>
+        <label>Speaker<select id="speaker"><option value="">Default speaker</option></select></label>
+      </section>
+      <div class="actions"><button id="start">Start</button><button id="stop" disabled>Stop</button></div>
+    </main>
+    <footer>Reference Chrome audio terminal</footer>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

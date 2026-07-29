@@ -9,9 +9,9 @@ from typing import Self
 
 import pytest
 
-from evatar import prepare_models
-from evatar.errors import ConfigurationError
-from evatar.model_manifest import (
+from evatar_framework.core.errors import ConfigurationError
+from evatar_framework.tooling import prepare_models
+from evatar_framework.tooling.model_manifest import (
     ModelSource,
     load_model_sources,
     verify_runtime_lock,
@@ -180,7 +180,7 @@ def test_prepare_llm_downloads_and_verifies_pinned_artifacts(
         target.write_bytes(payload)
 
     monkeypatch.setattr(prepare_models, "_download", download)
-    monkeypatch.setenv("EVATAR_HF_ENDPOINT", "https://models.example")
+    monkeypatch.setenv("EVATAR_FRAMEWORK_HF_ENDPOINT", "https://models.example")
 
     prepare_models._prepare_llm(source, tmp_path)
 

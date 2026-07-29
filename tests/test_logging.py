@@ -1,6 +1,6 @@
 import logging
 
-from evatar.logging import RedactingFormatter, log_fields
+from evatar_framework.core.logging import RedactingFormatter, log_fields
 
 
 def test_log_formatter_redacts_sensitive_fields(caplog) -> None:

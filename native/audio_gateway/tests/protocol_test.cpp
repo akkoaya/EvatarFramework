@@ -1,14 +1,15 @@
-#include "evatar/bounded_queue.hpp"
-#include "evatar/frame_assembler.hpp"
-#include "evatar/lifecycle.hpp"
-#include "evatar/protocol.hpp"
+#include "evatar_framework/bounded_queue.hpp"
+#include "evatar_framework/frame_assembler.hpp"
+#include "evatar_framework/lifecycle.hpp"
+#include "evatar_framework/protocol.hpp"
 
 #include <cassert>
 #include <chrono>
 #include <vector>
 
 int main() {
-  using namespace evatar::audio;
+  using namespace evatar_framework::audio;
+  static_assert(kProtocolVersion == 3);
   Frame input;
   input.stream_epoch = 4;
   input.flags = 5;

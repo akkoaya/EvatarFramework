@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Evatar native audio soak report",
+  "title": "EvatarFramework native audio soak report",
   "type": "object",
   "required": [
     "duration_seconds",

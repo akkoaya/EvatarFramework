@@ -2,8 +2,8 @@ import asyncio
 
 import pytest
 
-from evatar.audio import AudioFrame
-from evatar.gateway import (
+from evatar_framework.core.audio import AudioFrame
+from evatar_framework.integrations.native_audio.gateway import (
     ControlKind,
     ControlMessage,
     GatewayBridge,

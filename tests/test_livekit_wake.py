@@ -1,6 +1,6 @@
 from livekit import rtc
 
-from evatar.livekit_wake import WakeGateProcessor
+from evatar_framework.integrations.livekit.wake import WakeGateProcessor
 
 
 def frame(value: int = 1) -> rtc.AudioFrame:

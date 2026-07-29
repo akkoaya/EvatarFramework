@@ -1,4 +1,4 @@
-#include "evatar/audio_processor.hpp"
+#include "evatar_framework/audio_processor.hpp"
 
 #include <algorithm>
 #include <array>
@@ -7,17 +7,17 @@
 #include <cstring>
 #include <mutex>
 
-#ifdef EVATAR_WITH_WEBRTC
+#ifdef EVATAR_FRAMEWORK_WITH_WEBRTC
 #include "api/audio/builtin_audio_processing_builder.h"
 #include "api/environment/environment_factory.h"
 #include "api/scoped_refptr.h"
 #include "modules/audio_processing/include/audio_processing.h"
 #endif
 
-namespace evatar::audio {
+namespace evatar_framework::audio {
 class AudioProcessor::Impl {
  public:
-#ifdef EVATAR_WITH_WEBRTC
+#ifdef EVATAR_FRAMEWORK_WITH_WEBRTC
   Impl() {
     webrtc::AudioProcessing::Config config;
     config.echo_canceller.enabled = true;
@@ -87,7 +87,7 @@ AudioProcessor::~AudioProcessor() = default;
 AudioProcessor::AudioProcessor(AudioProcessor&&) noexcept = default;
 AudioProcessor& AudioProcessor::operator=(AudioProcessor&&) noexcept = default;
 bool AudioProcessor::ready() const {
-#ifdef EVATAR_WITH_WEBRTC
+#ifdef EVATAR_FRAMEWORK_WITH_WEBRTC
   return static_cast<bool>(impl_->apm);
 #else
   return false;
@@ -96,4 +96,4 @@ bool AudioProcessor::ready() const {
 std::string AudioProcessor::error() const { return impl_->get_error(); }
 bool AudioProcessor::process_reverse(Frame& render) { return impl_->run(render, true, 0); }
 bool AudioProcessor::process_capture(Frame& capture, int delay) { return impl_->run(capture, false, delay); }
-}  // namespace evatar::audio
+}  // namespace evatar_framework::audio

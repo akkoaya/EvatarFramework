@@ -1,5 +1,5 @@
-#include "evatar/audio_processor.hpp"
-#include "evatar/protocol.hpp"
+#include "evatar_framework/audio_processor.hpp"
+#include "evatar_framework/protocol.hpp"
 
 #include <algorithm>
 #include <array>
@@ -46,7 +46,7 @@ std::optional<WavData> read_wav(const char* path) {
           !read_value(stream, block_align) || !read_value(stream, bits)) {
         return std::nullopt;
       }
-      format_valid = format == 1 && channels == 1 && rate == evatar::audio::kSampleRate && bits == 16;
+      format_valid = format == 1 && channels == 1 && rate == evatar_framework::audio::kSampleRate && bits == 16;
       stream.seekg(size - 16, std::ios::cur);
     } else if (std::string(id.data(), 4) == "data") {
       result.pcm.resize(size);
@@ -67,7 +67,7 @@ bool write_wav(const char* path, const std::vector<std::byte>& pcm) {
   const std::uint32_t fmt_size = 16;
   const std::uint16_t format = 1;
   const std::uint16_t channels = 1;
-  const std::uint32_t rate = evatar::audio::kSampleRate;
+  const std::uint32_t rate = evatar_framework::audio::kSampleRate;
   const std::uint32_t average = rate * 2;
   const std::uint16_t block_align = 2;
   const std::uint16_t bits = 16;
@@ -111,7 +111,7 @@ double level_dbfs(const std::vector<std::byte>& pcm, std::size_t bytes, bool pea
 
 int main(int argc, char** argv) {
   if (argc == 2 && std::string(argv[1]) == "--probe-apm") {
-    evatar::audio::AudioProcessor processor;
+    evatar_framework::audio::AudioProcessor processor;
     if (!processor.ready()) {
       std::cerr << processor.error() << '\n';
       return 4;
@@ -128,28 +128,28 @@ int main(int argc, char** argv) {
     std::cerr << "fixtures must be 48 kHz mono PCM16 WAV files\n";
     return 3;
   }
-  evatar::audio::AudioProcessor processor;
+  evatar_framework::audio::AudioProcessor processor;
   if (!processor.ready()) {
     std::cerr << processor.error() << '\n';
     return 4;
   }
   const int delay_ms = std::stoi(argv[5]);
   const std::size_t bytes = std::min(far->pcm.size(), capture->pcm.size());
-  const std::size_t frame_count = bytes / evatar::audio::kFrameBytes;
+  const std::size_t frame_count = bytes / evatar_framework::audio::kFrameBytes;
   if (frame_count == 0) {
     std::cerr << "fixtures must contain at least one complete 10 ms frame\n";
     return 3;
   }
-  std::vector<std::byte> output(frame_count * evatar::audio::kFrameBytes);
+  std::vector<std::byte> output(frame_count * evatar_framework::audio::kFrameBytes);
   std::vector<double> processing_ms;
   processing_ms.reserve(frame_count);
   for (std::size_t index = 0; index < frame_count; ++index) {
-    evatar::audio::Frame reverse;
-    evatar::audio::Frame near;
-    const auto offset = index * evatar::audio::kFrameBytes;
-    std::copy_n(far->pcm.begin() + static_cast<std::ptrdiff_t>(offset), evatar::audio::kFrameBytes,
+    evatar_framework::audio::Frame reverse;
+    evatar_framework::audio::Frame near;
+    const auto offset = index * evatar_framework::audio::kFrameBytes;
+    std::copy_n(far->pcm.begin() + static_cast<std::ptrdiff_t>(offset), evatar_framework::audio::kFrameBytes,
                 reverse.pcm.begin());
-    std::copy_n(capture->pcm.begin() + static_cast<std::ptrdiff_t>(offset), evatar::audio::kFrameBytes,
+    std::copy_n(capture->pcm.begin() + static_cast<std::ptrdiff_t>(offset), evatar_framework::audio::kFrameBytes,
                 near.pcm.begin());
     const auto started = std::chrono::steady_clock::now();
     if (!processor.process_reverse(reverse) || !processor.process_capture(near, delay_ms)) {

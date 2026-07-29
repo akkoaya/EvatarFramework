@@ -23,4 +23,4 @@ WORKDIR /app
 COPY pyproject.toml ./
 COPY src/ ./src/
 RUN python -m pip install --no-cache-dir "fastapi>=0.115,<1" "uvicorn>=0.30,<1" "numpy>=1.26,<2"
-CMD ["python", "-m", "uvicorn", "evatar.cosyvoice_worker:app", "--host", "0.0.0.0", "--port", "9002"]
+CMD ["python", "-m", "uvicorn", "evatar_framework.workers.cosyvoice:app", "--host", "0.0.0.0", "--port", "9002"]

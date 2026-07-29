@@ -19,7 +19,7 @@ This directory contains guidelines for backend development. Fill in each file wi
 | [Error Handling](./error-handling.md) | Error types, handling strategies | To fill |
 | [Quality Guidelines](./quality-guidelines.md) | Code standards, forbidden patterns | To fill |
 | [Logging Guidelines](./logging-guidelines.md) | Structured logging, log levels | To fill |
-| [LiveKit Voice Contracts](./livekit-voice-contracts.md) | Audio, token, wake, model, and persistence boundaries | Active |
+| [EvatarFramework LiveKit Voice Contracts](./livekit-voice-contracts.md) | SDK, LiveKit, provider, native audio, and deployment boundaries | Active |
 
 ---
 
