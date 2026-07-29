@@ -1,0 +1,3 @@
+{"file":".trellis/spec/backend/index.md","reason":"Routes backend work to the active project-specific voice and provider contract."}
+{"file":".trellis/spec/backend/livekit-voice-contracts.md","reason":"Defines the external-model boundary, static adapter registration, lightweight imports, AgentSession ownership, and required validation."}
+{"file":".trellis/tasks/07-29-external-livekit-plugins/research/upstream-protocols.md","reason":"Records verified upstream plugin structure and official FunASR/CosyVoice2 wire contracts."}

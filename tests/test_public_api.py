@@ -47,6 +47,7 @@ def test_framework_import_does_not_load_optional_runtime_dependencies() -> None:
         "sherpa_onnx",
         "speechbrain",
         "torch",
+        "evatar_framework_plugins",
     }
     assert forbidden_roots.isdisjoint({name.partition(".")[0] for name in loaded})
 

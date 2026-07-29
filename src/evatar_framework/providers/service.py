@@ -180,6 +180,12 @@ class ProviderService:
                 and settings[field.name] not in field.options
             ):
                 raise ProviderContractError("invalid_settings", f"invalid {field.name} option")
+            if field.kind is FieldKind.NUMBER and field.name in settings:
+                value = settings[field.name]
+                if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
+                    raise ProviderContractError(
+                        "invalid_settings", f"{field.name} must be a positive number"
+                    )
         secret_fields = {field.name for field in adapter.fields if field.kind is FieldKind.SECRET}
         unknown_secrets = write.credentials.keys() - secret_fields
         if unknown_secrets:
@@ -188,4 +194,44 @@ class ProviderService:
             websocket_url = settings.get("websocket_url")
             if websocket_url:
                 settings["websocket_url"] = validate_endpoint(str(websocket_url), websocket=True)
+        ProviderService._validate_adapter_settings(adapter.id, settings)
         return replace(write, display_name=name, base_url=base_url, model=model, settings=settings)
+
+    @staticmethod
+    def _validate_adapter_settings(adapter_id: str, settings: dict[str, Any]) -> None:
+        if adapter_id == "funasr-streaming":
+            chunk_size = settings.get("chunk_size")
+            if not isinstance(chunk_size, str):
+                raise ProviderContractError("invalid_settings", "chunk_size must be comma-separated")
+            try:
+                chunks = tuple(int(part.strip()) for part in chunk_size.split(","))
+            except ValueError as exc:
+                raise ProviderContractError(
+                    "invalid_settings", "chunk_size must contain three positive integers"
+                ) from exc
+            if len(chunks) != 3 or any(value <= 0 for value in chunks):
+                raise ProviderContractError(
+                    "invalid_settings", "chunk_size must contain three positive integers"
+                )
+        if adapter_id != "cosyvoice2":
+            return
+        mode = settings.get("mode", "sft")
+        requirements = {
+            "sft": ("speaker_id",),
+            "zero_shot": ("prompt_text", "prompt_audio_url"),
+            "cross_lingual": ("prompt_audio_url",),
+            "instruct": ("speaker_id", "instruct_text"),
+            "instruct2": ("prompt_audio_url", "instruct_text"),
+        }
+        missing = [
+            name
+            for name in requirements[str(mode)]
+            if not isinstance(settings.get(name), str) or not settings[name].strip()
+        ]
+        if missing:
+            raise ProviderContractError(
+                "invalid_settings", f"{', '.join(missing)} required for {mode}"
+            )
+        prompt_url = settings.get("prompt_audio_url")
+        if prompt_url:
+            settings["prompt_audio_url"] = validate_endpoint(str(prompt_url))

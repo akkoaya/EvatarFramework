@@ -7,6 +7,7 @@ import pytest
 pytest.importorskip("livekit.agents")
 from livekit.plugins import openai
 
+from evatar_framework.integrations.livekit import providers as livekit_providers
 from evatar_framework.integrations.livekit import remote_stt
 from evatar_framework.integrations.livekit.providers import resolve_livekit_providers
 from evatar_framework.providers.contracts import Capability, ProviderContractError, ProviderWrite
@@ -78,3 +79,56 @@ def test_resolution_constructs_protocol_adapters_with_decrypted_secrets(
     assert selected.llm.reasoning_effort == "low"
     assert selected.tts.api_key == "tts-secret"
     assert selected.tts.voice == "voice"
+
+
+def test_resolution_constructs_vendor_plugins_without_exposing_livekit_types(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = _service(tmp_path)
+    service.create(
+        _write(
+            Capability.ASR,
+            "funasr-streaming",
+            {"websocket_url": "ws://provider/stream", "mode": "2pass"},
+        )
+    )
+    service.create(_write(Capability.LLM, "openai-chat", {}))
+    service.create(_write(Capability.TTS, "cosyvoice2", {"mode": "sft", "speaker_id": "中文女"}))
+    monkeypatch.setattr(
+        livekit_providers,
+        "_external_plugin_types",
+        lambda: (
+            lambda **kwargs: SimpleNamespace(**kwargs),
+            lambda **kwargs: SimpleNamespace(**kwargs),
+        ),
+    )
+    monkeypatch.setattr(openai, "LLM", lambda **kwargs: SimpleNamespace(**kwargs))
+    selected = resolve_livekit_providers(service)
+    assert selected.stt.websocket_url == "ws://provider/stream"
+    assert selected.stt.api_key == "asr-secret"
+    assert selected.tts.base_url == "http://provider/v1"
+    assert selected.tts.speaker_id == "中文女"
+    assert selected.tts.api_key == "tts-secret"
+
+
+def test_vendor_resolution_reports_missing_plugin_dependency(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = _service(tmp_path)
+    service.create(
+        _write(
+            Capability.ASR,
+            "funasr-streaming",
+            {"websocket_url": "ws://provider/stream", "mode": "online"},
+        )
+    )
+    service.create(_write(Capability.LLM, "openai-chat", {}))
+    service.create(_write(Capability.TTS, "openai-speech", {"voice": "alloy"}))
+
+    def missing() -> tuple[Any, Any]:
+        raise ProviderContractError("dependency_unavailable", "install plugins")
+
+    monkeypatch.setattr(livekit_providers, "_external_plugin_types", missing)
+    with pytest.raises(ProviderContractError) as caught:
+        resolve_livekit_providers(service)
+    assert caught.value.code == "dependency_unavailable"

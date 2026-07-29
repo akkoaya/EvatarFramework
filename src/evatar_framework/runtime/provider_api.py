@@ -1,3 +1,4 @@
+import importlib
 import json
 import struct
 import time
@@ -165,8 +166,17 @@ def create_provider_router(settings: Settings, service: ProviderService | None =
                 )
                 output = response if isinstance(response, dict) else {}
             else:
-                result_tts = await client.synthesize(provider, credentials, "Connection test")
-                output = {"content_type": result_tts.content_type, "bytes": len(result_tts.audio)}
+                if provider.adapter_id == "cosyvoice2":
+                    audio = await _cosyvoice_audio(
+                        provider, credentials, "Connection test", settings.provider_max_response_bytes
+                    )
+                    output = {"content_type": "audio/pcm", "bytes": len(audio)}
+                else:
+                    result_tts = await client.synthesize(provider, credentials, "Connection test")
+                    output = {
+                        "content_type": result_tts.content_type,
+                        "bytes": len(result_tts.audio),
+                    }
             return {
                 "ok": True,
                 "latency_ms": round((time.perf_counter() - started) * 1000, 2),
@@ -238,13 +248,24 @@ def create_provider_router(settings: Settings, service: ProviderService | None =
     async def test_tts(request: TTSTestRequest) -> Any:
         try:
             provider, credentials = _resolve(providers, request.provider_id, Capability.TTS)
-            result = await client.synthesize(provider, credentials, request.text)
+            if provider.adapter_id == "cosyvoice2":
+                started = time.perf_counter()
+                audio = await _cosyvoice_audio(
+                    provider, credentials, request.text, settings.provider_max_response_bytes
+                )
+                total_ms = (time.perf_counter() - started) * 1000
+                content_type = "audio/pcm"
+            else:
+                result = await client.synthesize(provider, credentials, request.text)
+                audio = result.audio
+                total_ms = result.total_ms
+                content_type = result.content_type
             return Response(
-                result.audio,
-                media_type=result.content_type,
+                audio,
+                media_type=content_type,
                 headers={
-                    "X-Evatar-Total-Ms": f"{result.total_ms:.2f}",
-                    "X-Evatar-Audio-Bytes": str(len(result.audio)),
+                    "X-Evatar-Total-Ms": f"{total_ms:.2f}",
+                    "X-Evatar-Audio-Bytes": str(len(audio)),
                 },
             )
         except ProviderContractError as exc:
@@ -300,6 +321,75 @@ def _error_payload(exc: ProviderRequestError) -> dict[str, Any]:
         "retryable": error.retryable,
         "status_code": error.status_code,
     }
+
+
+async def _cosyvoice_audio(
+    provider: Any, credentials: dict[str, str], text: str, max_audio_bytes: int
+) -> bytes:
+    try:
+        plugins = importlib.import_module("evatar_framework_plugins")
+    except ModuleNotFoundError as exc:
+        if exc.name != "evatar_framework_plugins":
+            raise ProviderContractError(
+                "dependency_unavailable",
+                "a CosyVoice2 adapter dependency is unavailable; reinstall "
+                "EvatarFramework-plugins",
+            ) from exc
+        raise ProviderContractError(
+            "dependency_unavailable",
+            "CosyVoice2 diagnostics require: pip install -e EvatarFramework-plugins",
+        ) from exc
+    except ImportError as exc:
+        raise ProviderContractError(
+            "dependency_unavailable",
+            "CosyVoice2 adapters could not be imported; reinstall EvatarFramework-plugins",
+        ) from exc
+    from livekit.agents import APIConnectionError, APIStatusError, APITimeoutError
+
+    try:
+        result = await plugins.synthesize_cosyvoice2(
+            text=text,
+            base_url=provider.base_url,
+            model=provider.model,
+            mode=str(provider.settings.get("mode", "sft")),
+            speaker_id=str(provider.settings.get("speaker_id", "")),
+            prompt_text=str(provider.settings.get("prompt_text", "")),
+            prompt_audio_url=str(provider.settings.get("prompt_audio_url", "")),
+            instruct_text=str(provider.settings.get("instruct_text", "")),
+            sample_rate=int(provider.settings.get("sample_rate", 22050)),
+            api_key=credentials.get("api_key"),
+            timeout=float(provider.settings.get("timeout_seconds", 15)),
+            max_prompt_bytes=int(provider.settings.get("max_prompt_bytes", 10485760)),
+            max_audio_bytes=max_audio_bytes,
+        )
+        if not isinstance(result, bytes):
+            raise TypeError("CosyVoice2 diagnostic returned invalid audio")
+        return result
+    except ProviderContractError:
+        raise
+    except APITimeoutError as exc:
+        raise ProviderRequestError(
+            ProviderError("timeout", "CosyVoice2 request timed out", retryable=True)
+        ) from exc
+    except APIStatusError as exc:
+        raise ProviderRequestError(
+            ProviderError(
+                "provider_error",
+                f"CosyVoice2 returned HTTP {exc.status_code}",
+                retryable=exc.retryable,
+                status_code=exc.status_code,
+            )
+        ) from exc
+    except APIConnectionError as exc:
+        raise ProviderRequestError(
+            ProviderError(
+                "connection_failed", "CosyVoice2 connection failed", retryable=exc.retryable
+            )
+        ) from exc
+    except Exception as exc:
+        raise ProviderRequestError(
+            ProviderError("malformed_response", "CosyVoice2 returned an invalid response")
+        ) from exc
 
 
 def _silent_wav() -> bytes:

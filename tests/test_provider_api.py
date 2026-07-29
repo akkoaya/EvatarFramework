@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from evatar_framework.core.config import Settings
 from evatar_framework.providers.contracts import HIDDEN_SECRET
+from evatar_framework.runtime import provider_api
 from evatar_framework.runtime.provider_api import create_provider_router
 
 
@@ -30,6 +31,8 @@ def test_provider_crud_dtos_masking_and_capabilities(tmp_path: Path) -> None:
         schema = client.get("/api/providers/schema")
         assert schema.status_code == 200
         assert {item["id"] for item in schema.json()["adapters"]} >= {
+            "cosyvoice2",
+            "funasr-streaming",
             "openai-chat",
             "openai-speech",
             "openai-transcription",
@@ -93,3 +96,34 @@ def test_provider_api_structured_validation_errors(tmp_path: Path) -> None:
             "message": "openai-speech does not support llm",
             "retryable": False,
         }
+
+
+def test_cosyvoice_diagnostic_uses_framework_response_contract(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = FastAPI()
+    app.include_router(create_provider_router(Settings(data_dir=tmp_path)))
+
+    async def synthesize(*args: object, **kwargs: object) -> bytes:
+        return bytes(320)
+
+    monkeypatch.setattr(provider_api, "_cosyvoice_audio", synthesize)
+    request = {
+        "capability": "tts",
+        "adapter": "cosyvoice2",
+        "name": "Local CosyVoice2",
+        "base_url": "http://127.0.0.1:50000",
+        "model": "iic/CosyVoice2-0.5B",
+        "settings": {"mode": "sft", "speaker_id": "中文女"},
+        "secrets": {"api_key": "private-value"},
+        "enabled": True,
+        "is_default": True,
+    }
+    with TestClient(app) as client:
+        provider_id = client.post("/api/providers", json=request).json()["id"]
+        response = client.post("/api/tests/tts", json={"provider_id": provider_id, "text": "你好"})
+        assert response.status_code == 200
+        assert response.headers["content-type"].startswith("audio/pcm")
+        assert response.headers["x-evatar-audio-bytes"] == "320"
+        assert response.content == bytes(320)
+        assert "private-value" not in response.text

@@ -34,10 +34,16 @@ future Vault, cloud secret manager, or operating-system keyring implementation.
 
 ## Protocols
 
-Batch ASR, chat completions, and speech synthesis use OpenAI-compatible HTTP
-contracts. Realtime Agent ASR uses the versioned framework WebSocket protocol.
+Batch ASR and chat completions use OpenAI-compatible HTTP contracts. Realtime Agent ASR uses either
+the legacy versioned framework WebSocket protocol or the official FunASR WebSocket protocol through
+the separately installed plugin package. Speech synthesis uses OpenAI-compatible HTTP or official
+CosyVoice2 FastAPI endpoints through that package.
 Outbound requests use bounded timeouts, disabled redirects, response limits,
 structured errors, and secret-safe logging.
+
+The private runtime resolver is the only layer that imports LiveKit-facing external plugin types.
+Provider schemas, stored records, REST DTOs, diagnostics, and application commands remain
+EvatarFramework-owned and contain no LiveKit types or dynamic Python module names.
 
 ## Session And Audio
 

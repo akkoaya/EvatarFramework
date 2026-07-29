@@ -6,6 +6,7 @@ import os
 import time
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
@@ -17,6 +18,7 @@ from evatar_framework.providers.contracts import (
     HIDDEN_SECRET,
     Capability,
     ProviderContractError,
+    ProviderInstance,
     ProviderWrite,
 )
 from evatar_framework.providers.secrets import AESGCMSecretStore, load_master_key
@@ -39,11 +41,12 @@ def _write(
         Capability.LLM: "openai-chat",
         Capability.TTS: "openai-speech",
     }[capability]
-    settings = {
+    settings_by_capability: dict[Capability, dict[str, Any]] = {
         Capability.ASR: {},
         Capability.LLM: {"temperature": 0.2},
         Capability.TTS: {"voice": "alloy"},
-    }[capability]
+    }
+    settings = settings_by_capability[capability]
     return ProviderWrite(
         capability,
         adapter,
@@ -115,8 +118,10 @@ def test_crud_masking_hidden_sentinel_and_default_invariants(tmp_path: Path) -> 
     service = _service(tmp_path)
     first = service.create(_write(name="One"))
     second = service.create(_write(name="Two"))
-    assert service.store.get(first.id).is_default is False
-    assert service.store.get_default(Capability.LLM).id == second.id
+    stored_first = service.store.get(first.id)
+    default_llm = service.store.get_default(Capability.LLM)
+    assert stored_first is not None and stored_first.is_default is False
+    assert default_llm is not None and default_llm.id == second.id
     public = service.public(second)
     assert public["secrets"] == {"api_key": {"configured": True, "masked": "********"}}
     assert "top-secret" not in json.dumps(public)
@@ -150,6 +155,45 @@ def test_adapter_url_and_settings_validation(tmp_path: Path) -> None:
     assert settings.value.code == "invalid_settings"
 
 
+def test_vendor_adapter_settings_are_validated_before_persistence(tmp_path: Path) -> None:
+    service = _service(tmp_path)
+    funasr = replace(
+        _write(Capability.ASR),
+        adapter_id="funasr-streaming",
+        settings={"websocket_url": "ws://127.0.0.1:10095", "chunk_size": "5,10,5"},
+    )
+    created = service.create(funasr)
+    assert created.settings["mode"] == "2pass"
+    with pytest.raises(ProviderContractError, match="three positive integers"):
+        service.create(replace(funasr, settings={**funasr.settings, "chunk_size": "5,0,x"}))
+
+    cosyvoice = replace(
+        _write(Capability.TTS),
+        adapter_id="cosyvoice2",
+        settings={"mode": "zero_shot", "prompt_text": "hello"},
+    )
+    with pytest.raises(ProviderContractError, match="prompt_audio_url"):
+        service.create(cosyvoice)
+    with pytest.raises(ProviderContractError, match="prompt_audio_url"):
+        service.create(
+            replace(
+                cosyvoice,
+                settings={"mode": "zero_shot", "prompt_text": "hello", "prompt_audio_url": " "},
+            )
+        )
+    valid = service.create(
+        replace(
+            cosyvoice,
+            settings={
+                "mode": "zero_shot",
+                "prompt_text": "hello",
+                "prompt_audio_url": "http://127.0.0.1/prompt.wav",
+            },
+        )
+    )
+    assert valid.settings["sample_rate"] == 22050
+
+
 @pytest.mark.asyncio
 async def test_openai_protocol_success_redirect_size_and_malformed() -> None:
     provider = _provider()
@@ -178,9 +222,7 @@ async def test_openai_protocol_success_redirect_size_and_malformed() -> None:
         assert caught.value.error.code == code
 
 
-def _provider():
-    from evatar_framework.providers.contracts import ProviderInstance
-
+def _provider() -> ProviderInstance:
     return ProviderInstance(
         "p1", Capability.LLM, "openai-chat", "Test", "http://provider/v1", "model"
     )

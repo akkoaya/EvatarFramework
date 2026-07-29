@@ -26,6 +26,40 @@ ADAPTERS: tuple[AdapterDefinition, ...] = (
         supports_streaming=True,
     ),
     AdapterDefinition(
+        "funasr-streaming",
+        Capability.ASR,
+        "FunASR streaming",
+        _COMMON_FIELDS
+        + (
+            FieldSchema("websocket_url", FieldKind.URL, "Realtime WebSocket URL", required=True),
+            FieldSchema(
+                "mode",
+                FieldKind.SELECT,
+                "Recognition mode",
+                default="2pass",
+                options=("online", "2pass"),
+            ),
+            FieldSchema("sample_rate", FieldKind.NUMBER, "Sample rate", default=16000),
+            FieldSchema("chunk_size", FieldKind.TEXT, "Chunk size", default="5,10,5"),
+            FieldSchema(
+                "encoder_chunk_look_back", FieldKind.NUMBER, "Encoder look-back", default=4
+            ),
+            FieldSchema(
+                "decoder_chunk_look_back", FieldKind.NUMBER, "Decoder look-back", default=1
+            ),
+            FieldSchema(
+                "use_itn",
+                FieldKind.SELECT,
+                "Inverse text normalization",
+                default="true",
+                options=("true", "false"),
+            ),
+            FieldSchema("hotwords", FieldKind.TEXT, "Hotwords"),
+            FieldSchema("language", FieldKind.TEXT, "Language"),
+        ),
+        supports_streaming=True,
+    ),
+    AdapterDefinition(
         "openai-chat",
         Capability.LLM,
         "OpenAI-compatible chat",
@@ -55,6 +89,32 @@ ADAPTERS: tuple[AdapterDefinition, ...] = (
                 "Response format",
                 options=("mp3", "opus", "aac", "flac", "wav", "pcm"),
                 default="mp3",
+            ),
+        ),
+    ),
+    AdapterDefinition(
+        "cosyvoice2",
+        Capability.TTS,
+        "CosyVoice2",
+        _COMMON_FIELDS
+        + (
+            FieldSchema(
+                "mode",
+                FieldKind.SELECT,
+                "Synthesis mode",
+                default="sft",
+                options=("sft", "zero_shot", "cross_lingual", "instruct", "instruct2"),
+            ),
+            FieldSchema("speaker_id", FieldKind.TEXT, "Speaker ID"),
+            FieldSchema("prompt_text", FieldKind.TEXT, "Prompt text"),
+            FieldSchema("prompt_audio_url", FieldKind.URL, "Prompt audio URL"),
+            FieldSchema("instruct_text", FieldKind.TEXT, "Instruction"),
+            FieldSchema("sample_rate", FieldKind.NUMBER, "Sample rate", default=22050),
+            FieldSchema(
+                "max_prompt_bytes", FieldKind.NUMBER, "Maximum prompt bytes", default=10485760
+            ),
+            FieldSchema(
+                "max_audio_bytes", FieldKind.NUMBER, "Maximum audio bytes", default=20971520
             ),
         ),
     ),

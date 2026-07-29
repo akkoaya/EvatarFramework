@@ -23,9 +23,11 @@ vLLM, or any other model server.
 Supported provider protocols are:
 
 - ASR model test: OpenAI-compatible `/v1/audio/transcriptions`.
-- Realtime ASR: EvatarFramework streaming WebSocket protocol v1.
+- Realtime ASR: the legacy EvatarFramework WebSocket protocol v1 or the official FunASR
+  WebSocket protocol through the optional external plugin package.
 - LLM: OpenAI-compatible Chat Completions, including streaming.
-- TTS: OpenAI-compatible `/v1/audio/speech`.
+- TTS: OpenAI-compatible `/v1/audio/speech` or official CosyVoice2 `/inference_*` endpoints through
+  the optional external plugin package.
 
 ## Install
 
@@ -33,6 +35,12 @@ Python 3.11 or newer is required.
 
 ```powershell
 python -m pip install -e ".[dev,runtime]"
+```
+
+Install the separately versioned remote voice adapters only when selecting FunASR or CosyVoice2:
+
+```powershell
+python -m pip install -e D:\Project\MyProject\EvatarFramework-plugins
 ```
 
 Core/runtime installation does not install model runtimes, PyTorch, CUDA,
@@ -59,6 +67,16 @@ Open `http://127.0.0.1:8000`, add remote providers, test each endpoint, and set
 one enabled default for ASR, LLM, and TTS. New Agent jobs resolve these defaults
 at startup. Disabling or deleting a default leaves that capability explicitly
 unconfigured.
+
+For FunASR, set `base_url` to its OpenAI-compatible batch API (including `/v1`) and
+`websocket_url` to the official realtime endpoint, normally `ws://127.0.0.1:10095`. For
+CosyVoice2, set `base_url` to its official FastAPI server, normally
+`http://127.0.0.1:50000`, and select the synthesis mode. Zero-shot modes use an HTTP(S)
+`prompt_audio_url`; the framework never reads a local prompt file.
+
+FunASR and CosyVoice2 run in their own environments and terminals. EvatarFramework does not start
+or supervise them. Application code still invokes only EvatarFramework APIs and runtime commands;
+the LiveKit plugin classes are private composition details.
 
 The Compose stack can start all framework-owned services:
 

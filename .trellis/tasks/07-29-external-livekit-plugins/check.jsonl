@@ -1,0 +1,3 @@
+{"file":".trellis/spec/backend/index.md","reason":"Routes verification to the active backend contract."}
+{"file":".trellis/spec/backend/livekit-voice-contracts.md","reason":"Verify model-process separation, code-owned adapters, import isolation, credential safety, and AgentSession ownership."}
+{"file":".trellis/tasks/07-29-external-livekit-plugins/research/upstream-protocols.md","reason":"Verify implementation against the researched official vendor protocol shapes."}
