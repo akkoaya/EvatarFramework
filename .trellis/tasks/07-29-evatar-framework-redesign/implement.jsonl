@@ -1,0 +1,6 @@
+{"file":".trellis/spec/backend/directory-structure.md","reason":"Apply existing backend ownership and layering rules while migrating the Python package."}
+{"file":".trellis/spec/backend/livekit-voice-contracts.md","reason":"Preserve LiveKit AgentSession ownership, media, event, and privacy contracts during the redesign."}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"Apply repository quality and validation requirements during the breaking migration."}
+{"file":".trellis/spec/frontend/index.md","reason":"Keep the reference browser client within the current documented frontend conventions."}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"Coordinate package, settings, event, Docker, native, browser, and documentation contract changes."}
+{"file":".trellis/spec/guides/code-reuse-thinking-guide.md","reason":"Centralize renamed constants and avoid parallel old/new contract definitions."}

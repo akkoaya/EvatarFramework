@@ -11,6 +11,7 @@ def test_settings_nested_paths_and_defaults(tmp_path: Path) -> None:
     settings = Settings(data_dir=tmp_path / "data")
     assert settings.wake_mode == "continuous"
     assert settings.continuous_idle_timeout_seconds == 60
+    assert settings.llm_reasoning_effort == "none"
     assert settings.ensure_data_dir().exists()
 
 

@@ -1,0 +1,85 @@
+{
+  "version": 1,
+  "models": {
+    "asr": {
+      "engine": "sherpa-onnx",
+      "engine_revision": "2094510cf9f2e0eb5df8133759478f3bb0ec5f0a",
+      "model": "sherpa-onnx-streaming-paraformer-bilingual-zh-en",
+      "source": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-paraformer-bilingual-zh-en.tar.bz2",
+      "archive_size": 1047319737,
+      "archive_md5_base64": "KKtROhEVD/tjfOBkWlDg8Q==",
+      "target": "paraformer",
+      "required_files": ["encoder.int8.onnx", "decoder.int8.onnx", "tokens.txt"]
+    },
+    "llm": {
+      "engine": "vLLM",
+      "engine_revision": "568afb3a13806beb53bb2e6bd518269357b237c0",
+      "runtime_image": "vllm/vllm-openai:v0.26.0@sha256:ffb2d59b1c059a5bd8d781320c9f5189de8293693b7d95da54befddaa54abf52",
+      "repository": "kaitchup/Qwen3.5-4B-autoround-W4A16",
+      "revision": "5d26b377a14695f0a0905f4b2d6217cca2ff9bbb",
+      "base_model": "Qwen/Qwen3.5-4B@851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a",
+      "quantization": "AutoRound W4A16",
+      "target": "qwen3.5-4b-autoround",
+      "artifacts": [
+        {"path": "chat_template.jinja", "size": 7756},
+        {"path": "config.json", "size": 3152},
+        {"path": "generation_config.json", "size": 141},
+        {"path": "model-00001-of-00005.safetensors", "size": 1067544984, "sha256": "28b52800efec72902af2c6fd8a9cb0ccfb3bcf04f774646b383c9934db40dac2"},
+        {"path": "model-00002-of-00005.safetensors", "size": 1073752592, "sha256": "4324166262f65abf887c4c4459d1fe177f3e96fc285afde05d8953c3ba33af60"},
+        {"path": "model-00003-of-00005.safetensors", "size": 382054568, "sha256": "f49fa70af8d9339de28b4d28976d29556d80c81388314f2840bf5c975487cf93"},
+        {"path": "model-00004-of-00005.safetensors", "size": 1271398528, "sha256": "13eae6e21852b7f6d21921c7d2f348f1304eb9c9f3ad440bb400cd62ac27e467"},
+        {"path": "model-00005-of-00005.safetensors", "size": 788750680, "sha256": "7da0d950783d5ed3ccf377a6ca9d72f4ea7d083c2ca5db9a3cd48f2de63834fa"},
+        {"path": "model.safetensors.index.json", "size": 115531},
+        {"path": "processor_config.json", "size": 1300},
+        {"path": "quantization_config.json", "size": 277},
+        {"path": "tokenizer.json", "size": 19989343, "sha256": "87a7830d63fcf43bf241c3c5242e96e62dd3fdc29224ca26fed8ea333db72de4"},
+        {"path": "tokenizer_config.json", "size": 1140}
+      ],
+      "required_files": [
+        "chat_template.jinja",
+        "config.json",
+        "generation_config.json",
+        "model-00001-of-00005.safetensors",
+        "model-00002-of-00005.safetensors",
+        "model-00003-of-00005.safetensors",
+        "model-00004-of-00005.safetensors",
+        "model-00005-of-00005.safetensors",
+        "model.safetensors.index.json",
+        "processor_config.json",
+        "quantization_config.json",
+        "tokenizer.json",
+        "tokenizer_config.json"
+      ]
+    },
+    "tts": {
+      "engine": "CosyVoice2",
+      "engine_revision": "074ca6dc9e80a2f424f1f74b48bdd7d3fea531cc",
+      "repository": "iic/CosyVoice2-0.5B",
+      "revision": "6e3aa301f53582fa2de88625f89a29cb80d0fba1",
+      "modelscope_revision": "master",
+      "target": "cosyvoice2-0.5b",
+      "voice": "fixed",
+      "required_files": [
+        "cosyvoice2.yaml",
+        "campplus.onnx",
+        "configuration.json",
+        "speech_tokenizer_v2.onnx",
+        "speech_tokenizer_v2.batch.onnx",
+        "flow.pt",
+        "flow.cache.pt",
+        "flow.decoder.estimator.fp32.onnx",
+        "flow.encoder.fp16.zip",
+        "flow.encoder.fp32.zip",
+        "hift.pt",
+        "llm.pt",
+        "asset/dingding.png",
+        "CosyVoice-BlankEN/config.json",
+        "CosyVoice-BlankEN/generation_config.json",
+        "CosyVoice-BlankEN/merges.txt",
+        "CosyVoice-BlankEN/model.safetensors",
+        "CosyVoice-BlankEN/tokenizer_config.json",
+        "CosyVoice-BlankEN/vocab.json"
+      ]
+    }
+  }
+}

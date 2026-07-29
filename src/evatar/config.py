@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     log_json: bool = True
 
     livekit_url: str = "ws://127.0.0.1:7880"
+    livekit_public_url: str = "ws://127.0.0.1:7880"
     livekit_api_key: str = "devkey"
     livekit_api_secret: str = "local-development-secret-change-me-32"
     livekit_room: str = "evatar-local"
@@ -48,15 +49,24 @@ class Settings(BaseSettings):
 
     memory_enabled: bool = False
     asr_url: str = "http://127.0.0.1:9001"
-    asr_model: str = "sherpa-onnx"
-    tts_url: str = "http://127.0.0.1:9002"
-    tts_model: str = "cosyvoice"
-    llm_url: str = "http://127.0.0.1:8080"
-    llm_model: str = "qwen-3b-instruct"
+    asr_ws_url: str = "ws://127.0.0.1:9001/v1/audio/transcriptions/stream"
+    asr_model: str = "streaming-paraformer-bilingual-zh-en"
+    asr_sample_rate: int = Field(default=16000, ge=8000, le=48000)
+    tts_url: str = "http://127.0.0.1:9002/v1"
+    tts_model: str = "cosyvoice2-fixed"
+    tts_voice: str = "fixed"
+    llm_url: str = "http://127.0.0.1:11434/v1"
+    llm_model: str = "qwen3.5:4b"
+    llm_reasoning_effort: Literal["none", "low", "medium", "high"] = "none"
     local_model_api_key: str = "local"
     model_dir: Path = Path("models")
+    model_manifest: Path = Path("models/manifest.json")
+    model_runtime_lock: Path = Path("models/runtime-lock.json")
+    web_dist_dir: Path = Path("web/dist")
 
-    @field_validator("data_dir", "model_dir", mode="after")
+    @field_validator(
+        "data_dir", "model_dir", "model_manifest", "model_runtime_lock", "web_dist_dir", mode="after"
+    )
     @classmethod
     def expand_paths(cls, value: Path) -> Path:
         return value.expanduser()

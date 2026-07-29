@@ -2,55 +2,69 @@
 
 ## Current Milestone
 
-Close the native Windows audio path end to end through a real local LiveKit room. Model workers may be replaced with deterministic test audio. Browser behavior remains unchanged.
+Run Chrome as the sole Windows audio terminal. During development, run CosyVoice2 and the Python services directly on Windows and use Ollama for the local LLM API; retain Docker Compose as an optional deployment. Deliver the streaming voice loop and retain stable events for a future browser-rendered avatar; do not implement avatar rendering in this milestone.
 
-## Process Boundaries
+## Runtime Topology
 
-1. `audio_gateway.exe` owns one fixed WASAPI capture endpoint, one fixed render endpoint, frame assembly, WebRTC AudioProcessing, bounded real-time queues, and three local named pipes. It never owns conversation state.
-2. The Python appliance client converts gateway frames to LiveKit `AudioSource` frames, forwards subscribed agent audio back to the gateway, and emits edge wake events.
-3. The Python LiveKit Agent owns VAD, wake/session state, STT/LLM/TTS orchestration, Barge-in, speaker identification, memory, and event publication.
-4. A localhost web service serves the browser client, LiveKit token endpoint, health endpoint, registration operations, and configuration-safe controls.
-5. LiveKit Server and optional model workers run locally under WSL2; all application boundaries use localhost contracts so model placement can change without changing the Agent.
+1. Chrome owns microphone permission, browser WebRTC AEC/NS/AGC, LiveKit publication, Agent audio subscription, and speaker playback.
+2. The web/API service serves the local page, issues LiveKit tokens, exposes safe configuration and health state, and never proxies media frames.
+3. LiveKit Server transports browser media, Agent media, and typed data events.
+4. The LiveKit Agent owns `AgentSession`, Silero VAD, wake/session behavior, STT/LLM/TTS orchestration, playback, Barge-in, history, and event projection.
+5. The sherpa-onnx worker runs an online Streaming Paraformer recognizer on CPU and exposes partial/final results through a thin LiveKit STT adapter.
+6. Ollama serves Qwen3.5-4B through its local OpenAI-compatible streaming API. The retained Compose profile may use the pinned vLLM-compatible AutoRound snapshot.
+7. The CosyVoice2 worker runs directly in the Windows `CosyVoice2` Conda environment on GPU, loads one fixed speaker condition at startup, and streams audio through a LiveKit TTS adapter.
 
-## Audio Contract
+All backend services share a private Compose network. Only LiveKit media ports and the localhost web/API port are published to Windows. Model worker ports remain internal unless an explicit diagnostics profile publishes them.
 
-`AudioFrame` contains `sample_rate=48000`, `channels=1`, signed PCM16 samples, integer monotonic nanoseconds, stream epoch, source, and sequence number. All real-time paths operate on exactly 10 ms frames. Protocol v2 has a fixed little-endian binary audio header and length-prefixed JSON control messages. A single codec module owns validation in both Python and C++.
+## LiveKit Boundaries
 
-The gateway uses shared event-driven WASAPI with Windows format conversion. Endpoint callbacks feed preallocated assemblers that emit 480-sample frames. Successfully scheduled render PCM is submitted to `ProcessReverseStream`; capture then uses `ProcessStream`, with delay derived from render padding, device period, and queue depth. APM enables AEC3, high-pass filtering, high-level NS, AGC2 adaptive digital, and limiter while disabling AGC1/analog gain.
+- `AgentSession` remains the only conversation state machine. Application code must not implement a parallel turn controller, text history, playback queue, or interruption detector.
+- Silero remains the VAD used by LiveKit. The Paraformer adapter consumes the audio stream and translates recognizer partial/final output into LiveKit STT events; it does not own session endpoint policy.
+- vLLM uses the official LiveKit OpenAI-compatible LLM path where compatible.
+- CosyVoice2 uses a minimal `livekit.agents.tts.TTS` adapter if its worker cannot satisfy the official OpenAI-compatible streaming audio contract. The adapter only translates transport/events and does not orchestrate turns.
+- Browser wake gating controls when audio reaches `AgentSession`. Barge-in remains VAD-driven, so it does not wait for a final transcript.
+- Typed `evatar.session.events` messages remain a stateless projection of authoritative LiveKit callbacks for the future avatar page.
 
-Capture and render queues each hold at most 20 frames; render starts after a three-frame prebuffer. Capture overflow drops the oldest frame and exposes a sequence gap. Render overflow or sustained underrun cancels the playback epoch and clears stale frames. Device loss enters `degraded`, stops media, and retries only the configured endpoint from 250 ms to 5 s. Recovery rebuilds WASAPI/APM and increments the stream epoch.
+## Audio Data Flow
 
-Named pipes are `evatar.audio.capture`, `evatar.audio.render`, and duplex `evatar.audio.control`. They are local-only and ACL-restricted to the current user and LocalSystem. Disconnect stops media immediately; a protocol mismatch is fatal for that connection.
+Chrome creates one microphone track with browser acoustic processing enabled. LiveKit transports Opus media to the Agent; no server-side AEC, NS, or AGC is applied. Agent TTS output returns through a LiveKit audio track and Chrome renders that track once. On interruption, `AgentSession` cancels speech and LiveKit flushes the active playout path; the page discards stale UI playback state using event/session correlation IDs.
 
-## Agent Contracts
+The browser must not start Native Gateway or publish a second microphone track. The existing native code remains buildable but is outside the active Compose graph and default launcher.
 
-- `livekit.agents.stt.STT`, `livekit.agents.tts.TTS`, and `livekit.agents.llm.LLM` are the only model extension contracts. Non-streaming local engines use LiveKit `StreamAdapter` implementations rather than an Evatar pipeline.
-- `AgentSession` is the sole owner of turn orchestration, VAD/STT/LLM/TTS streaming, playback, interruption, conversation history, user/agent state, and idle lifecycle.
-- `WakeDetector.accept(frame) -> WakeEvent | None`
-- `SpeakerStore.register(user_id, embeddings)`, `match(embedding)`, `delete(user_id)`
-- `MemoryStore.load(user_id)`, `write_summary(user_id, summary)`, `delete(user_id)`
-- Avatar events are typed projections of `AgentSession` callbacks and native gateway signals. They must not introduce a second session executor or unbounded event queue.
-- The native participant identity is `appliance-audio`. It publishes only after local openWakeWord activation and exchanges wake, sleep, playback, and interruption state with the Agent through LiveKit data messages.
+## Model Contracts
 
-The browser wake gate and native edge wake flag only control whether audio reaches `AgentSession`; `AgentSession` state events are authoritative for idle sleep and turn completion. Application code must not define a parallel STT/LLM/TTS protocol or session state machine.
+### Streaming Paraformer
 
-## Persistence
+- Pin an online sherpa-onnx Streaming Paraformer model, tokens, runtime version, source URL, license, and SHA-256 values in a model manifest.
+- Run with CPU execution providers and bounded decoder threads appropriate for the i5-12600KF.
+- Preserve recognizer state across chunks and emit partial text only when it changes; emit a final event on recognizer endpoint/finalization.
+- Validate Mandarin and embedded English with fixed audio fixtures. Do not substitute an offline model under the same service identity.
 
-- SQLite stores users, registration metadata, summaries, preferences, and schema version.
-- FAISS stores normalized float32 embeddings with an explicit index-to-user mapping owned by `SpeakerStore`.
-- When FAISS is installed, startup loads and validates the persisted index and matching executes through FAISS. NumPy search is permitted only as a dependency-free test fallback.
-- Writes use a temporary index/database transaction followed by atomic replacement; startup validates mapping/index cardinality.
-- Data paths come only from settings and are created beneath the configured application data directory.
+### Qwen3.5-4B
 
-## Security and Privacy
+- Pin a vLLM revision and a compatible approved AutoRound W4A16 Safetensors snapshot.
+- Begin with a 4096-token context, one sequence, and a conservative vLLM GPU memory reservation. Determine the final reservation by loading CosyVoice first and preserving a measured VRAM reserve.
+- Expose streaming chat completions, readiness only after the model is loaded, and bounded request/idle timeouts.
 
-The localhost token endpoint uses a development secret from settings and never logs tokens. Audio and full transcripts remain in memory only unless an explicit future debug mode is added. User deletion removes profile, memory, and all associated FAISS vectors.
+### CosyVoice2
 
-## Compatibility and Risks
+- Pin CosyVoice2 code/runtime, the 0.5B model artifacts, licenses, and checksums.
+- Configure one authorized fixed voice. Precompute/cache its conditioning during worker startup and reject runtime voice-selection or cloning requests.
+- Stream PCM/audio chunks as soon as available and expose sample rate, first-audio latency, synthesis duration, and structured errors.
 
-- Pin LiveKit Agents and an immutable official WebRTC source revision in lock files/build metadata. A PowerShell bootstrap supports cached online acquisition and an explicit offline source root; CMake links the GN-built APM library and never downloads implicitly.
-- The APM gateway must have a deterministic native build and a mocked IPC implementation for CI environments without WASAPI.
-- CosyVoice may require WSL2 on Windows; its adapter remains a localhost/streaming contract and can switch worker placement.
-- Browser mode relies on Chromium localhost secure-context behavior and browser-provided APM.
-- Existing gateway protocol v1 has no production consumer and is replaced by v2 without compatibility support.
-- Target hardware is not currently available. Fixture metrics and the qualification harness ship now; real ERLE, double-talk, latency, device recovery, and eight-hour stability remain an explicit release gate.
+## Resource and Startup Policy
+
+Model artifacts use configurable D:/E: bind mounts. Startup never downloads artifacts. Health states distinguish process alive, model loading, ready, degraded, and failed. CosyVoice becomes ready before vLLM is considered healthy, preventing Qwen from consuming all VRAM first. Paraformer is CPU-only and receives an explicit thread limit. The initial concurrency limit is one conversation.
+
+The deployment records GPU memory after each model load and under combined generation/synthesis. If AutoRound W4A16 plus CosyVoice exceeds the 8 GB envelope, reduce vLLM GPU memory utilization and context limits before changing the selected models.
+
+## Persistence, Privacy, and Events
+
+SQLite/FAISS identity and structured memory stores remain mounted under the configurable data directory. Raw audio and full transcripts are not persisted or logged by default. Event projection includes session/component correlation and monotonic timing but not transcript bodies or PCM. Speaker and memory production integration remains independent of model worker readiness.
+
+## Rollout and Rollback
+
+- Browser mode is the only enabled deployment profile in this milestone.
+- Each model worker can be replaced with a deterministic contract stub for CI and LiveKit integration tests.
+- Model workers use immutable manifests and mounts, so rollback selects the prior image/model manifest without changing AgentSession contracts.
+- Native Gateway remains disabled and documented as deferred. Re-enabling it requires its separate APM and hardware qualification gates.

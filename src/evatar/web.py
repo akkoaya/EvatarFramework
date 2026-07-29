@@ -43,13 +43,13 @@ def create_app(settings: Settings | None = None):
         embedding: list[float]
 
     web_root = Path(__file__).resolve().parents[2] / "web"
-    dist_root = web_root / "dist"
+    dist_root = config.web_dist_dir
     if (dist_root / "assets").exists():
         app.mount("/assets", StaticFiles(directory=dist_root / "assets"), name="assets")
 
     @app.get("/", include_in_schema=False)
     def index():
-        built = web_root / "dist" / "index.html"
+        built = dist_root / "index.html"
         return FileResponse(built if built.exists() else web_root / "index.html")
 
     @app.get("/health")
@@ -71,7 +71,7 @@ def create_app(settings: Settings | None = None):
             )
         except RuntimeError as exc:
             raise HTTPException(status_code=503, detail="livekit-api is not installed") from exc
-        return {"token": token, "url": config.livekit_url, "room": config.livekit_room}
+        return {"token": token, "url": config.livekit_public_url, "room": config.livekit_room}
 
     @app.put("/api/users")
     def upsert_user(request: ProfileRequest) -> dict[str, object]:

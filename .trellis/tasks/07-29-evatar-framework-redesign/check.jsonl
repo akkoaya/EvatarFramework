@@ -1,0 +1,4 @@
+{"file":".trellis/spec/backend/livekit-voice-contracts.md","reason":"Verify the new framework structure still delegates session execution and Barge-in to LiveKit Agents."}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"Run and assess the complete Python and integration quality gates."}
+{"file":".trellis/spec/frontend/quality-guidelines.md","reason":"Verify the relocated reference browser client builds and retains expected interaction behavior."}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"Audit every renamed public contract across Python, native, deployment, web, tests, and documentation."}

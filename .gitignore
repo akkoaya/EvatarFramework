@@ -10,7 +10,13 @@ __pycache__/
 !.env.example
 data/
 models/
+!models/
+models/*
+!models/manifest.json
+models/runtime-lock.json
 web/node_modules/
 web/dist/
 native/audio_gateway/build*/
+third_party/CosyVoice/
+.trellis/workspace/runtime/
 *.log

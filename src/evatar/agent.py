@@ -38,6 +38,8 @@ def run_agent(settings: Settings | None = None) -> None:
         )
         from livekit.agents.voice.room_io import AudioInputOptions, RoomOptions
         from livekit.plugins import openai, silero
+
+        from .paraformer_stt import StreamingParaformerSTT
     except ImportError as exc:
         raise RuntimeError("livekit-agents runtime extra is required") from exc
 
@@ -88,19 +90,20 @@ def run_agent(settings: Settings | None = None) -> None:
             on_wake=lambda: emit_projected(projector.wake_detected(source="browser")),
         )
         vad = silero.VAD.load(force_cpu=True)
-        stt = openai.STT(
+        stt = StreamingParaformerSTT(
+            websocket_url=config.asr_ws_url,
             model=config.asr_model,
-            language="zh",
-            base_url=config.asr_url,
-            api_key=config.local_model_api_key,
+            sample_rate=config.asr_sample_rate,
         )
         llm = openai.LLM(
             model=config.llm_model,
             base_url=config.llm_url,
             api_key=config.local_model_api_key,
+            reasoning_effort=config.llm_reasoning_effort,
         )
         tts = openai.TTS(
             model=config.tts_model,
+            voice=config.tts_voice,
             base_url=config.tts_url,
             api_key=config.local_model_api_key,
             response_format="pcm",
@@ -212,11 +215,24 @@ def run_agent(settings: Settings | None = None) -> None:
                 )
             )
 
+        def on_metrics_collected(event: Any) -> None:
+            metrics = event.metrics
+            log_fields(
+                logger,
+                logging.INFO,
+                "agent pipeline metrics",
+                metric_type=type(metrics).__name__,
+                component=getattr(metrics, "label", "unknown"),
+                duration=getattr(metrics, "duration", None),
+                ttfb=getattr(metrics, "ttfb", None),
+            )
+
         session.on("user_state_changed", on_user_state_changed)
         session.on("agent_state_changed", on_agent_state_changed)
         session.on("speech_created", on_speech_created)
         session.on("error", on_error)
         session.on("close", on_close)
+        session.on("metrics_collected", on_metrics_collected)
         await session.start(
             agent,
             room=ctx.room,

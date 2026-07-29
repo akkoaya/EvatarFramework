@@ -1,58 +1,62 @@
 # Implementation Plan
 
-1. Replace gateway protocol v1 with the shared protocol v2 schema, integer timestamps, stream epochs, typed control events, settings validation, and Python contract tests.
-2. Add a WebRTC APM lock manifest and PowerShell bootstrap that supports a verified cache or offline source root, invokes the pinned GN target, and exposes an imported static target to CMake.
-3. Split the native gateway into frame assembler, bounded queue, lifecycle, named-pipe, APM, and WASAPI components. Keep interfaces injectable for CTest fakes.
-4. Implement fixed-endpoint shared/event-driven capture and render, exact 10 ms framing, actual render-reference submission, calculated stream delay, AEC3/NS/AGC2 configuration, and fail-closed device recovery.
-5. Implement the asynchronous Python three-pipe client with handshake, decoding, backpressure, reconnection, telemetry, stale-epoch rejection, and playback cancellation.
-6. Add the native `appliance-audio` LiveKit participant, local openWakeWord publication gate, data-message lifecycle synchronization, subscribed Agent rendering, and Barge-in cancellation.
-7. Add deterministic WAV/delay/drift metric tooling, IPC fault tests, real local LiveKit smoke coverage, and long-running synthetic reports. Preserve browser behavior.
-8. Run Ruff, mypy, pytest, CMake/CTest, Compose validation, and the available RTC smoke. Record APM download, target-device, and target-room checks as external release gates when unavailable.
-9. Consolidate the Python Agent around LiveKit `AgentSession`: remove the parallel session/model pipeline, project avatar events from LiveKit callbacks, make AgentSession idle events authoritative for wake sleep, remove duplicate dependencies, and make FAISS the active speaker matcher when available.
+## Completed Foundation
+
+- Python settings, structured redacting logs, errors, audio contracts, identity/memory stores, speaker-store boundaries, and tests.
+- LiveKit Agents 1.6.6 `AgentSession` with Silero VAD, wake modes, Barge-in configuration, typed future-avatar event projection, and RTC smoke coverage.
+- Local browser client, token/API service, LiveKit container, and browser AEC/NS/AGC track creation.
+- Optional Native Gateway, protocol v2, Python native participant, WASAPI/APM boundary, and native test harness. This path is retained but deferred and disabled.
+
+## Delivery Order
+
+Current development override: first qualify the Windows-local CosyVoice2 worker at `127.0.0.1:9002` and Ollama at `127.0.0.1:11434/v1`. Keep Compose artifacts functional but do not block the browser voice loop on building the CosyVoice image.
+
+1. Replace the native-audio milestone assumptions in runtime configuration, README, health reporting, and launch scripts with a browser-default deployment profile. Keep native code optional and disabled.
+2. Add an immutable model manifest covering sherpa-onnx/runtime, online Streaming Paraformer files, vLLM/Qwen3.5-4B AutoRound W4A16 Safetensors, CosyVoice2-0.5B, fixed voice conditioning, licenses, source identities, sizes, and SHA-256 values. Add a preparation command that downloads/verifies artifacts explicitly before runtime; runtime containers remain offline-safe.
+3. Implement the CPU sherpa-onnx Streaming Paraformer worker and a LiveKit `stt.STT` streaming adapter. Cover chunked input, changing partials, finalization, endpoint/reset, cancellation, malformed audio, worker timeout, and restart behavior with fakes and fixed Mandarin/English fixtures.
+4. Add a pinned official vLLM image and Qwen3.5-4B AutoRound W4A16 service configuration. Validate OpenAI-compatible token streaming, context limits, cancellation, health-after-load, and bounded GPU memory utilization.
+5. Add a pinned CosyVoice2 GPU image/worker with one fixed voice prepared at startup. Implement the minimal LiveKit TTS adapter required for streamed audio, cancellation, sample-format validation, and structured failures.
+6. Expand Compose to include LiveKit, Agent, web/API, ASR, LLM, and TTS services. Add private service-name URLs, D:/E: artifact/data mounts, GPU reservations, CPU/thread limits, health checks, dependency ordering, offline operation, and deterministic stub profiles for CI.
+7. Wire the selected adapters into `AgentSession` without adding another orchestration layer. Preserve Silero VAD, browser wake gating, reliable `evatar.session.events`, conversation history, playback, and LiveKit-owned Barge-in.
+8. Complete the Chrome terminal behavior: explicit start gesture, microphone/output selection where supported, exactly one local audio track, Agent audio rendering, interruption-safe state updates, reconnect/error UI, and cleanup on stop/unload. Do not implement avatar rendering or lip-sync.
+9. Add end-to-end telemetry for partial/final ASR, first LLM token, first TTS audio, playback, interruption, model load, VRAM/RAM, and structured errors without logging raw audio or full transcripts.
+10. Run real local integration and resource qualification: Mandarin/English streaming fixtures, Chrome conversation, TTS Barge-in, offline restart, service restart recovery, 30-minute combined GPU soak, and final browser/Compose/Python quality gates.
 
 ## Validation Commands
 
+- `python -m ruff check src tests`
+- `python -m mypy src`
 - `python -m pytest -q`
 - `python -m compileall src tests`
-- `python -m mypy src` (once the package is present)
+- `npm --prefix web run build`
 - `docker compose -f deploy/livekit/docker-compose.yml config`
-- `cmake --build native/audio_gateway/build --config Release` on Windows with the pinned WebRTC toolchain
-- `ctest --test-dir native/audio_gateway/build -C Release --output-on-failure`
+- `docker compose -f deploy/livekit/docker-compose.yml up --wait`
+- Model-manifest checksum verification command added by step 2
+- Streaming Paraformer fixture/partial-result command added by step 3
+- Real LiveKit RTC and Chrome smoke commands added by steps 7-8
+- Combined GPU/resource soak command and report added by step 10
 
 ## Review Gates
 
-- Model implementations must use LiveKit Agents STT/TTS/LLM contracts or official plugins; no parallel Evatar model/session protocols are allowed.
-- AgentSession is the only owner of conversational state, playback, history, and Barge-in.
-- No default log path may contain raw audio or full transcript payloads.
-- Every persisted FAISS vector must have a valid SQLite mapping.
-- Every real-time frame path must preserve 10 ms sequencing and expose drop/underrun metrics.
-- CI must run without GPU, WASAPI, or a running LiveKit server by using test doubles.
+- `AgentSession` is the only owner of turn state, history, playback, and Barge-in.
+- The ASR path proves genuine online partial decoding; it must not relabel offline utterance recognition as streaming.
+- Browser AEC/NS/AGC is the only active acoustic-processing layer. Native APM and Agent input AGC remain disabled.
+- The default Compose graph publishes no model ports beyond localhost needs and performs no runtime model downloads.
+- Qwen and CosyVoice coexist within the measured 8 GB GPU envelope. GPU layer reduction is preferred over OOM-prone startup.
+- Fixed voice data is immutable, authorized, loaded once, and not exposed as a cloning API.
+- Logs/events contain correlation and latency fields but no raw PCM or full transcript by default.
+- CI remains runnable without GPU, microphone, LiveKit, or model weights through contract-faithful fakes; real hardware/model tests are separate required deployment gates.
 
-## Implementation Status
+## Rollback Points
 
-Completed:
+- Keep the current deterministic OpenAI-compatible model stubs until each real worker passes its adapter contract tests.
+- Each worker image and model manifest is independently pinned and can roll back without changing AgentSession.
+- Keep Native Gateway code and tests unchanged except for default-disable configuration/documentation; do not delete the future native path.
+- If Qwen/CosyVoice cannot coexist in 8 GB, reduce vLLM GPU memory utilization and context limits before changing model families.
 
-- Python package, settings, structured redacting logs, errors, audio/event contracts, and tests.
-- LiveKit 1.6.6 AgentSession with Silero VAD, OpenAI-compatible local STT/LLM/TTS endpoints, Barge-in settings, and RTC smoke coverage.
-- Agent-side browser openWakeWord gate with participant-token mode selection and offline model preparation command.
-- SQLite identity/memory stores, FAISS-compatible speaker index, ECAPA provider boundary, registration lifecycle, anonymous session clustering, and deletion APIs.
-- Local browser build, token/API service, Docker LiveKit deployment, Windows launcher, and cross-layer spec.
+## Deferred Work
 
-Current milestone work:
-
-- Implemented fixed-endpoint shared/event-driven WASAPI capture/render, AEC3/NS/AGC2 wrapper calls, three ACL-restricted named pipes, device recovery, render cancellation, and configurable bounded queues.
-- Implemented protocol v2, asynchronous Python reconnect/control handling, native openWakeWord gating, `appliance-audio` LiveKit publication/rendering, and Agent playback/interruption signals.
-- Added the immutable WebRTC lock, complete-static-library GN overlay, online/offline bootstrap, C ABI, native APM WAV runner, acoustic report tooling, soak report tooling, and schemas.
-- Consolidated orchestration on LiveKit `AgentSession`, removed the parallel session/model protocols, projected typed lifecycle events onto `evatar.session.events`, made LiveKit idle state authoritative for wake sleep, disabled duplicate Agent-side AGC, and made FAISS the active matcher when installed.
-- Verified Ruff, strict mypy, 38 Python tests, MSVC build, five CTests, Compose, browser build, PowerShell parsing, device enumeration, and a real local LiveKit audio-track smoke test.
-
-External qualification gates:
-
-- Build the pinned official WebRTC checkout and link the complete APM artifact; canonical googlesource access was unavailable in this environment, so the APM-on compilation/runtime path could not be executed here.
-- Run the acoustic threshold suite, real Barge-in, endpoint unplug/recovery, two/eight-hour stability, and resource measurements on the target appliance and room.
-
-Remaining after this milestone:
-
-- Package and validate the sherpa-onnx, CosyVoice, and llama.cpp model workers against their OpenAI-compatible endpoints on the target NVIDIA appliance.
-- Connect live ECAPA utterance extraction and memory summarization to AgentSession callbacks; current stores/providers and API lifecycle are implemented but not fed by production speech segments.
-- Run acoustic ERLE/NS/AGC measurements, real microphone Barge-in, long-duration device recovery, and GPU latency tests on target hardware.
+- Browser avatar renderer, character assets, lip-sync/viseme generation, facial animation, and scene integration.
+- Production ECAPA utterance extraction and session-summary generation from real AgentSession speech segments.
+- Native Gateway WebRTC APM artifact linking, real acoustic qualification, endpoint recovery, and long-duration native hardware tests.
+- Multi-session concurrency and production network/authentication deployment.

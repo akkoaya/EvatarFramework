@@ -1,11 +1,167 @@
 services:
   livekit:
     image: livekit/livekit-server:v1.8.0
-    command: --dev --bind 0.0.0.0
+    command: --dev --bind 0.0.0.0 --node-ip 127.0.0.1
     environment:
       LIVEKIT_KEYS: "devkey: local-development-secret-change-me-32"
     ports:
       - "7880:7880"
       - "7881:7881"
       - "7882:7882/udp"
+    restart: unless-stopped
+
+  model-check:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/app.Dockerfile
+      target: model-check
+    command:
+      - python
+      - -m
+      - evatar.models
+      - verify
+      - --model-dir
+      - /models
+      - --lock
+      - /models/runtime-lock.json
+      - --manifest
+      - /app/models/manifest.json
+    volumes:
+      - "${EVATAR_MODEL_ROOT:-../../models}:/models:ro"
+    restart: "no"
+
+  asr:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/asr.Dockerfile
+    environment:
+      EVATAR_ASR_MODEL_DIR: /models/paraformer
+      EVATAR_ASR_SAMPLE_RATE: "16000"
+      EVATAR_ASR_THREADS: "4"
+    volumes:
+      - "${EVATAR_MODEL_ROOT:-../../models}:/models:ro"
+    depends_on:
+      model-check:
+        condition: service_completed_successfully
+    cpus: 6
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9001/health', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 30s
+    restart: unless-stopped
+
+  tts:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/cosyvoice.Dockerfile
+    environment:
+      EVATAR_TTS_MODEL_DIR: /models/cosyvoice2-0.5b
+      EVATAR_TTS_VOICE: "${EVATAR_TTS_VOICE:-fixed}"
+      EVATAR_TTS_PROMPT_WAV: /models/voice/prompt.wav
+      EVATAR_TTS_PROMPT_TEXT: "${EVATAR_TTS_PROMPT_TEXT:-希望你以后能够做的比我还好呦。}"
+    volumes:
+      - "${EVATAR_MODEL_ROOT:-../../models}:/models:ro"
+    depends_on:
+      model-check:
+        condition: service_completed_successfully
+    gpus: all
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9002/health', timeout=2)"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 180s
+    restart: unless-stopped
+
+  llm:
+    image: vllm/vllm-openai:v0.26.0
+    command:
+      - --model
+      - /models/qwen3.5-4b-autoround
+      - --served-model-name
+      - qwen3.5-4b-autoround-w4a16
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - --max-model-len
+      - "4096"
+      - --max-num-seqs
+      - "1"
+      - --gpu-memory-utilization
+      - "${EVATAR_LLM_GPU_MEMORY_UTILIZATION:-0.45}"
+      - --enforce-eager
+    volumes:
+      - "${EVATAR_MODEL_ROOT:-../../models}:/models:ro"
+    gpus: all
+    depends_on:
+      tts:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 120s
+    restart: unless-stopped
+
+  agent:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/app.Dockerfile
+    command: ["python", "-m", "evatar.agent", "dev"]
+    environment:
+      EVATAR_LIVEKIT_URL: ws://livekit:7880
+      EVATAR_LIVEKIT_PUBLIC_URL: ws://127.0.0.1:7880
+      EVATAR_LIVEKIT_API_KEY: devkey
+      EVATAR_LIVEKIT_API_SECRET: local-development-secret-change-me-32
+      EVATAR_ASR_URL: http://asr:9001
+      EVATAR_ASR_WS_URL: ws://asr:9001/v1/audio/transcriptions/stream
+      EVATAR_LLM_URL: http://llm:8080/v1
+      EVATAR_TTS_URL: http://tts:9002/v1
+      EVATAR_TTS_VOICE: "${EVATAR_TTS_VOICE:-fixed}"
+      EVATAR_DATA_DIR: /data
+      EVATAR_MODEL_DIR: /models
+      EVATAR_NATIVE_AUDIO_ENABLED: "false"
+    volumes:
+      - "${EVATAR_MODEL_ROOT:-../../models}:/models:ro"
+      - "${EVATAR_DATA_ROOT:-D:/Evatar/data}:/data"
+    depends_on:
+      livekit:
+        condition: service_started
+      asr:
+        condition: service_healthy
+      llm:
+        condition: service_healthy
+      tts:
+        condition: service_healthy
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/app.Dockerfile
+    command: ["python", "-m", "uvicorn", "evatar.web_app:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      EVATAR_LIVEKIT_URL: ws://livekit:7880
+      EVATAR_LIVEKIT_PUBLIC_URL: ws://127.0.0.1:7880
+      EVATAR_LIVEKIT_API_KEY: devkey
+      EVATAR_LIVEKIT_API_SECRET: local-development-secret-change-me-32
+      EVATAR_DATA_DIR: /data
+      EVATAR_WEB_DIST_DIR: /app/web/dist
+      EVATAR_NATIVE_AUDIO_ENABLED: "false"
+    volumes:
+      - "${EVATAR_DATA_ROOT:-D:/Evatar/data}:/data"
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      livekit:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
     restart: unless-stopped
