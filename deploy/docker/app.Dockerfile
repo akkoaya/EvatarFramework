@@ -5,14 +5,10 @@ RUN npm ci
 COPY examples/browser-voice-client/ ./
 RUN npm run build
 
-FROM python:3.11.13-slim-bookworm AS model-check
+FROM python:3.11.13-slim-bookworm AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
 COPY pyproject.toml ./
 COPY src/ ./src/
-COPY models/manifest.json ./models/manifest.json
-RUN python -m pip install --no-cache-dir .
-
-FROM model-check AS runtime
 RUN python -m pip install --no-cache-dir ".[runtime]"
 COPY --from=web-build /build/examples/browser-voice-client/dist ./examples/browser-voice-client/dist

@@ -40,9 +40,8 @@ class OpenWakeWordDetector(WakeDetector):
             self._model = Model(wakeword_models=[selected_model], inference_framework="onnx")
         except ValueError as exc:
             raise RuntimeError(
-                f"wake model '{selected_model}' is unavailable; run "
-                "`python -m evatar_framework.tooling.models download-wake "
-                f"--name {self.keyword}` during setup"
+                f"wake model '{selected_model}' is unavailable; install or configure the "
+                "openWakeWord model outside the live session"
             ) from exc
 
     def accept_pcm(self, pcm16_16khz: bytes) -> WakeEvent | None:
