@@ -1,0 +1,4 @@
+{"file":".trellis/spec/backend/livekit-voice-contracts.md","reason":"Preserve AgentSession ownership, public import isolation, provider boundaries, events, and deployment contracts while removing local model lifecycle responsibilities."}
+{"file":".trellis/spec/frontend/reference-browser-contracts.md","reason":"Preserve LiveKit microphone, playback, device, reconnect, event, and cleanup behavior inside the redesigned operations console."}
+{"file":".trellis/spec/guides/code-reuse-thinking-guide.md","reason":"Provider schemas, secret handling, endpoint tests, and frontend form fields need single authoritative owners."}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"Registry, SQLite, API DTOs, runtime resolution, React forms, deployment, and documentation form one cross-layer contract."}

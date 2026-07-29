@@ -1,0 +1,3 @@
+{"file":".trellis/spec/backend/livekit-voice-contracts.md","reason":"Verify stable session behavior, provider ownership, optional dependency isolation, event privacy, and backend quality gates."}
+{"file":".trellis/spec/frontend/reference-browser-contracts.md","reason":"Verify browser media constraints, exactly one LiveKit microphone track, playback routing, reconnect, cleanup, and product-neutral scope."}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"Audit provider schemas through storage, APIs, runtime consumers, frontend views, deployment, and docs."}
