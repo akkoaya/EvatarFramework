@@ -15,21 +15,31 @@ from livekit.agents.types import NOT_GIVEN, NotGivenOr
 from livekit.agents.utils import AudioBuffer
 from websockets.asyncio.client import connect
 
-from .protocol import ASREventType, decode_event, encode_command
+from ...providers.adapters.streaming_asr import (
+    StreamingASREventType,
+    decode_event,
+    encode_command,
+)
 
 
-class StreamingParaformerSTT(stt.STT[Any]):
-    def __init__(self, *, websocket_url: str, model: str, sample_rate: int = 16000) -> None:
+class RemoteStreamingSTT(stt.STT[Any]):
+    def __init__(
+        self,
+        *,
+        websocket_url: str,
+        model: str,
+        sample_rate: int = 16000,
+        api_key: str | None = None,
+    ) -> None:
         super().__init__(
             capabilities=stt.STTCapabilities(
-                streaming=True,
-                interim_results=True,
-                offline_recognize=False,
+                streaming=True, interim_results=True, offline_recognize=False
             )
         )
         self._websocket_url = websocket_url
         self._model = model
         self._sample_rate = sample_rate
+        self._api_key = api_key
 
     @property
     def model(self) -> str:
@@ -37,7 +47,7 @@ class StreamingParaformerSTT(stt.STT[Any]):
 
     @property
     def provider(self) -> str:
-        return "sherpa-onnx"
+        return "remote-streaming-asr"
 
     async def _recognize_impl(
         self,
@@ -56,7 +66,7 @@ class StreamingParaformerSTT(stt.STT[Any]):
             if event.type is stt.SpeechEventType.FINAL_TRANSCRIPT:
                 final = event
         if final is None:
-            raise APIConnectionError("Streaming Paraformer returned no final transcript")
+            raise APIConnectionError("remote streaming ASR returned no final transcript")
         return final
 
     def stream(
@@ -66,34 +76,40 @@ class StreamingParaformerSTT(stt.STT[Any]):
         conn_options: APIConnectOptions = DEFAULT_API_CONNECT_OPTIONS,
     ) -> stt.RecognizeStream:
         selected = str(language) if isinstance(language, str) else "zh"
-        return _ParaformerRecognizeStream(
+        return _RemoteRecognizeStream(
             stt_instance=self,
             websocket_url=self._websocket_url,
             language=selected,
             sample_rate=self._sample_rate,
+            api_key=self._api_key,
             conn_options=conn_options,
         )
 
 
-class _ParaformerRecognizeStream(stt.RecognizeStream):
+class _RemoteRecognizeStream(stt.RecognizeStream):
     def __init__(
         self,
         *,
-        stt_instance: StreamingParaformerSTT,
+        stt_instance: RemoteStreamingSTT,
         websocket_url: str,
         language: str,
         sample_rate: int,
+        api_key: str | None,
         conn_options: APIConnectOptions,
     ) -> None:
         super().__init__(stt=stt_instance, conn_options=conn_options, sample_rate=sample_rate)
         self._websocket_url = websocket_url
         self._language = LanguageCode(language)
         self._sample_rate = sample_rate
+        self._api_key = api_key
+        self._model = stt_instance.model
 
     async def _run(self) -> None:
+        headers = {"Authorization": f"Bearer {self._api_key}"} if self._api_key else None
         try:
             async with connect(
                 self._websocket_url,
+                additional_headers=headers,
                 open_timeout=self._conn_options.timeout,
                 close_timeout=self._conn_options.timeout,
                 max_size=1024 * 1024,
@@ -101,18 +117,19 @@ class _ParaformerRecognizeStream(stt.RecognizeStream):
                 await websocket.send(
                     encode_command(
                         "start",
+                        model=self._model_name(),
                         sample_rate=self._sample_rate,
                         channels=1,
                         encoding="pcm_s16le",
                         language=str(self._language),
                     )
                 )
-                ready = decode_event(cast_text(await websocket.recv()))
-                if ready.type is not ASREventType.READY:
-                    raise APIConnectionError("Streaming Paraformer did not become ready")
-
-                receiver = _receive_events(websocket, self._event_ch, self._language)
-                receive_task = asyncio.create_task(receiver)
+                ready = decode_event(_text(await websocket.recv()))
+                if ready.type is not StreamingASREventType.READY:
+                    raise APIConnectionError("remote streaming ASR did not become ready")
+                receive_task = asyncio.create_task(
+                    _receive_events(websocket, self._event_ch, self._language)
+                )
                 try:
                     async for item in self._input_ch:
                         if isinstance(item, self._FlushSentinel):
@@ -129,30 +146,36 @@ class _ParaformerRecognizeStream(stt.RecognizeStream):
         except APIConnectionError:
             raise
         except Exception as exc:
-            raise APIConnectionError(f"Streaming Paraformer connection failed: {exc}") from exc
+            raise APIConnectionError(f"remote streaming ASR connection failed: {exc}") from exc
+
+    def _model_name(self) -> str:
+        return self._model
 
 
-def cast_text(message: str | bytes) -> str:
+def _text(message: str | bytes) -> str:
     if not isinstance(message, str):
-        raise APIConnectionError("Streaming Paraformer returned a binary control message")
+        raise APIConnectionError("remote streaming ASR returned a binary control message")
     return message
 
 
 async def _receive_events(websocket: Any, channel: Any, language: LanguageCode) -> None:
     async for raw in websocket:
-        event = decode_event(cast_text(raw))
-        if event.type is ASREventType.ERROR:
-            raise APIConnectionError(event.message or "Streaming Paraformer worker failed")
-        if event.type not in {ASREventType.PARTIAL, ASREventType.FINAL} or not event.text:
+        event = decode_event(_text(raw))
+        if event.type is StreamingASREventType.ERROR:
+            raise APIConnectionError(event.message or "remote streaming ASR failed")
+        if (
+            event.type not in {StreamingASREventType.PARTIAL, StreamingASREventType.FINAL}
+            or not event.text
+        ):
             continue
-        event_type = (
+        kind = (
             stt.SpeechEventType.INTERIM_TRANSCRIPT
-            if event.type is ASREventType.PARTIAL
+            if event.type is StreamingASREventType.PARTIAL
             else stt.SpeechEventType.FINAL_TRANSCRIPT
         )
         channel.send_nowait(
             stt.SpeechEvent(
-                type=event_type,
+                type=kind,
                 request_id=event.request_id,
                 alternatives=[stt.SpeechData(language=language, text=event.text)],
             )

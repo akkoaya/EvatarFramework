@@ -19,6 +19,10 @@ class Settings(BaseSettings):
     app_name: str = "evatar-framework"
     environment: Literal["development", "test", "production"] = "development"
     data_dir: Path = Path("data")
+    provider_database: Path | None = None
+    provider_secret_key_file: Path | None = None
+    provider_timeout_seconds: float = Field(default=15.0, gt=0, le=60)
+    provider_max_response_bytes: int = Field(default=10 * 1024 * 1024, ge=1024, le=100 * 1024 * 1024)
     log_level: str = "INFO"
     log_json: bool = True
 
@@ -56,32 +60,26 @@ class Settings(BaseSettings):
     registration_utterances: int = Field(default=3, ge=2, le=10)
 
     memory_enabled: bool = False
-    asr_url: str = "http://127.0.0.1:9001"
-    asr_ws_url: str = "ws://127.0.0.1:9001/v1/audio/transcriptions/stream"
-    asr_model: str = "streaming-paraformer-bilingual-zh-en"
     asr_sample_rate: int = Field(default=16000, ge=8000, le=48000)
-    tts_url: str = "http://127.0.0.1:9002/v1"
-    tts_model: str = "cosyvoice2-fixed"
-    tts_voice: str = "fixed"
-    llm_url: str = "http://127.0.0.1:11434/v1"
-    llm_model: str = "qwen3.5:4b"
-    llm_reasoning_effort: Literal["none", "low", "medium", "high"] = "none"
-    local_model_api_key: str = "local"
-    model_dir: Path = Path("models")
-    model_manifest: Path = Path("models/manifest.json")
-    model_runtime_lock: Path = Path("models/runtime-lock.json")
     web_dist_dir: Path = Path("examples/browser-voice-client/dist")
 
     @field_validator(
-        "data_dir", "model_dir", "model_manifest", "model_runtime_lock", "web_dist_dir", mode="after"
+        "data_dir", "provider_database", "provider_secret_key_file", "web_dist_dir",
+        mode="after"
     )
     @classmethod
-    def expand_paths(cls, value: Path) -> Path:
-        return value.expanduser()
+    def expand_paths(cls, value: Path | None) -> Path | None:
+        return value.expanduser() if value is not None else None
 
     def ensure_data_dir(self) -> Path:
         self.data_dir.mkdir(parents=True, exist_ok=True)
         return self.data_dir
+
+    def provider_database_path(self) -> Path:
+        return self.provider_database or self.data_dir / "providers.sqlite3"
+
+    def provider_secret_key_path(self) -> Path:
+        return self.provider_secret_key_file or self.data_dir / "secrets" / "master.key"
 
     @model_validator(mode="after")
     def validate_native_audio(self) -> "Settings":

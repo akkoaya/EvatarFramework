@@ -30,3 +30,10 @@ def test_web_health_token_and_registration(tmp_path: Path) -> None:
         assert client.post("/api/registrations/u1/embeddings", json={"embedding": [1, 0.1, 0]}).json()["complete"] is True
         assert client.post("/api/registrations/u1/complete").status_code == 200
         assert client.delete("/api/users/u1").json()["deleted"] is True
+
+
+def test_console_client_route_serves_react_entry(tmp_path: Path) -> None:
+    with TestClient(create_app(Settings(data_dir=tmp_path))) as client:
+        response = client.get("/providers")
+        assert response.status_code == 200
+        assert '<div id="root"></div>' in response.text

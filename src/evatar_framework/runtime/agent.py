@@ -36,9 +36,10 @@ def run_agent(settings: Settings | None = None) -> None:
             cli,
         )
         from livekit.agents.voice.room_io import AudioInputOptions, RoomOptions
-        from livekit.plugins import openai, silero
+        from livekit.plugins import silero
 
-        from ..providers.asr.paraformer_stt import StreamingParaformerSTT
+        from ..integrations.livekit.providers import resolve_livekit_providers
+        from .provider_api import create_provider_service
     except ImportError as exc:
         raise RuntimeError("livekit-agents runtime extra is required") from exc
 
@@ -89,29 +90,12 @@ def run_agent(settings: Settings | None = None) -> None:
             on_wake=lambda: emit_projected(projector.wake_detected(source="browser")),
         )
         vad = silero.VAD.load(force_cpu=True)
-        stt = StreamingParaformerSTT(
-            websocket_url=config.asr_ws_url,
-            model=config.asr_model,
-            sample_rate=config.asr_sample_rate,
-        )
-        llm = openai.LLM(
-            model=config.llm_model,
-            base_url=config.llm_url,
-            api_key=config.local_model_api_key,
-            reasoning_effort=config.llm_reasoning_effort,
-        )
-        tts = openai.TTS(
-            model=config.tts_model,
-            voice=config.tts_voice,
-            base_url=config.tts_url,
-            api_key=config.local_model_api_key,
-            response_format="pcm",
-        )
+        selected = resolve_livekit_providers(create_provider_service(config))
         session: AgentSession[None] = AgentSession(
             vad=vad,
-            stt=stt,
-            llm=llm,
-            tts=tts,
+            stt=selected.stt,
+            llm=selected.llm,
+            tts=selected.tts,
             turn_handling=TurnHandlingOptions(interruption={"enabled": True}),
             user_away_timeout=config.continuous_idle_timeout_seconds,
         )

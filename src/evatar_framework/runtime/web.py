@@ -7,6 +7,7 @@ from ..core.config import Settings, WakeMode
 from ..integrations.livekit.tokens import create_room_token
 from ..providers.memory.store import MemoryStore, UserProfile
 from ..providers.speaker.store import RegistrationSession, SpeakerStore
+from .provider_api import create_provider_router
 
 
 def create_app(settings: Settings | None = None):
@@ -26,6 +27,7 @@ def create_app(settings: Settings | None = None):
     registrations: dict[str, RegistrationSession] = {}
     registration_lock = Lock()
     app = FastAPI(title="EvatarFramework Reference API", version="0.1.0")
+    app.include_router(create_provider_router(config))
 
     class ProfileRequest(BaseModel):
         user_id: str = Field(min_length=1, max_length=128)
@@ -130,5 +132,13 @@ def create_app(settings: Settings | None = None):
         with registration_lock:
             cancelled = registrations.pop(user_id, None) is not None
         return {"cancelled": cancelled}
+
+    @app.get("/{route:path}", include_in_schema=False)
+    def console_route(route: str):
+        """Serve the React entry point for client-side console routes."""
+        if route.startswith("api/"):
+            raise HTTPException(status_code=404, detail="not found")
+        built = dist_root / "index.html"
+        return FileResponse(built if built.exists() else web_root / "index.html")
 
     return app
