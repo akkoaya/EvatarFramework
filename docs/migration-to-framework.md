@@ -1,46 +1,27 @@
-# Migration To EvatarFramework
+# Migration To Remote Providers
 
-This repository moved from a product-oriented Evatar voice foundation to the
-reusable EvatarFramework SDK and reference runtime. The migration is breaking
-because the former names had no production consumers.
+This pre-release change removes model deployment from EvatarFramework. Local
+Paraformer and CosyVoice workers, model preparation/locking, model-specific
+Dockerfiles, and the bundled vLLM service are no longer supported.
 
-## Renamed Contracts
+## Required Changes
 
-| Former | Current |
-| --- | --- |
-| Python distribution and package evatar | evatar-framework / evatar_framework |
-| EVATAR_* settings | EVATAR_FRAMEWORK_* |
-| evatar.session.events | evatar.framework.session.events |
-| evatar.audio.* pipes | evatar.framework.audio.* |
-| Native protocol v2 | Native protocol v3 |
-| evatar::audio | evatar_framework::audio |
-| EVATAR_WITH_WEBRTC | EVATAR_FRAMEWORK_WITH_WEBRTC |
-| web/ | examples/browser-voice-client/ |
+1. Run ASR, LLM, and TTS services independently or use hosted providers.
+2. Install the framework with `python -m pip install -e ".[runtime]"`.
+3. Start LiveKit, the Agent, and the Web service.
+4. Open the localhost console and create provider instances using their URLs,
+   model IDs, and credentials.
+5. Test the connections and select one enabled default per capability.
 
-There are no compatibility aliases, duplicate environment lookups, dual event
-topics, legacy named pipes, or C ABI forwarding symbols.
+Old environment variables such as `EVATAR_FRAMEWORK_ASR_URL`,
+`EVATAR_FRAMEWORK_LLM_URL`, `EVATAR_FRAMEWORK_TTS_URL`, model directories,
+manifest paths, and worker-specific settings no longer configure the Agent.
+Provider configuration now lives in `providers.sqlite3`; credentials are stored
+as authenticated encrypted envelopes.
 
-## Module Moves
+Existing ignored model files and third-party checkouts are not deleted by this
+migration. A prior Git revision can still use them, but the current Compose
+stack starts only LiveKit, Agent, and Web.
 
-Core contracts moved under evatar_framework.core. LiveKit and native endpoint
-code moved under integrations. Model adapters moved under providers, runnable
-services under runtime and workers, and maintenance commands under tooling.
-
-Reference commands now use fully qualified modules such as:
-
-~~~text
-python -m evatar_framework.runtime.agent dev
-python -m uvicorn evatar_framework.runtime.web_app:app
-python -m evatar_framework.tooling.prepare_models
-~~~
-
-Deployment environments must rename every EVATAR_ variable before upgrading.
-Native Gateway and Python native clients must be upgraded together because
-protocol v3 intentionally rejects v2 frames and control messages.
-
-## Product Separation
-
-Digital-human rendering and the Evatar product frontend are no longer repository
-responsibilities. The browser voice client remains only as an external-consumer
-example. Product code should move to a separate Evatar repository and consume
-the framework API and event stream.
+Configuration changes apply to new Agent jobs. Active sessions do not hot-swap
+providers.

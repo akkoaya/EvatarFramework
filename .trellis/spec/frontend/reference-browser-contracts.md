@@ -1,82 +1,75 @@
-# Reference Browser Voice Client Contracts
+# Operations Console Contracts
 
-## Scenario: Browser Voice Consumer
+## Scenario: Local Provider And Voice Console
 
 ### 1. Scope / Trigger
 
-Apply this spec when changing examples/browser-voice-client, token payloads,
-LiveKit browser configuration, session-event rendering, reconnect behavior, or
-audio input/output selection. The example validates an external framework
-consumer and must remain product-neutral.
+Apply when changing `examples/browser-voice-client`, provider/model-test DTOs,
+audio diagnostics, token/session behavior, or responsive console layout. This
+is a product-neutral localhost operations tool.
 
 ### 2. Signatures
 
-- Token request: POST /api/token with identity and wake_mode; the response
-  includes session_event_topic.
-- Wake modes: continuous or wake_each_turn.
-- Session event topic: evatar.framework.session.events by default.
-- Supported display states: idle, connecting, listening, thinking, speaking,
-  interrupted, and error.
-- Browser dependency livekit-client is pinned to the qualified server/client
-  pair rather than a floating caret range.
+- Routes: `/overview`, `/providers`, `/audio`, `/models`, `/session`.
+- Token request: `POST /api/token` with `identity` and `wake_mode`; response
+  includes `session_event_topic`.
+- Provider forms consume `GET /api/providers/schema` field definitions.
+- Secret edit value `[__HIDDEN__]` means retain the configured value.
+- Supported session display states: idle, connecting, listening, thinking,
+  speaking, interrupted, and error.
 
 ### 3. Contracts
 
-- Publish exactly one microphone track after the room connects.
-- Request echoCancellation, noiseSuppression, autoGainControl, and one channel.
-- Attach subscribed Agent audio, apply the selected sink when setSinkId is
-  available, and detach elements on unsubscribe/disconnect.
-- Decode only supported versioned session events on the response-provided
-  framework topic. Ignore unrelated data messages.
-- Reconnect transitions to connecting and returns to listening after success.
-- The page may show diagnostic voice states and device controls. It must not
-  include avatar rendering, character assets, persona, or product navigation.
-- Source lives at examples/browser-voice-client; deployment copies its dist
-  output from the same path.
+- React Router owns views; TanStack Query owns server state and invalidation.
+- Provider fields are schema-driven. React must not hard-code vendor fields.
+- The browser calls only the framework API and never sends credentials directly
+  to an external provider.
+- Publish exactly one LiveKit microphone track with AEC, NS, AGC, and mono.
+- Attach subscribed audio, apply `setSinkId` when available, and detach on
+  unsubscribe/disconnect.
+- Decode only version-1 events on the response-provided topic.
+- MediaRecorder, MediaStream tracks, AudioContext, animation frames, audio
+  elements, abort controllers, and object URLs are cleaned up on replacement or
+  unmount.
 
 ### 4. Validation & Error Matrix
 
-- Token response non-2xx -> show error and restore start controls.
-- Microphone denial or capture failure -> disconnect partial room state and
-  show the browser error.
-- Invalid event JSON/version/shape/topic -> ignore without mutating UI state.
-- Remote audio sink selection unsupported -> retain default output.
-- Room disconnect -> stop local track, remove audio elements, and return idle.
-- Private Docker RTC candidate or incompatible client/server pair -> fix
-  deployment/version pin; do not add browser retry hacks.
+- Token non-2xx/capture denial -> clean partial room state and restore controls.
+- Schema/list failure -> show error; do not invent an adapter form.
+- No enabled test provider -> empty state and disabled execution.
+- Invalid/unrelated event -> ignore without changing display state.
+- Unsupported output routing -> keep browser default output.
+- Disconnect -> stop local track, remove audio, and return idle.
 
 ### 5. Good/Base/Bad Cases
 
-- Good: Chrome permission, processed microphone publication, Agent audio,
-  device selection, reconnect, states, and Barge-in work from localhost.
-- Base: setSinkId is unavailable and playback uses the browser default device.
-- Bad: server-side AEC is added to the already processed browser path.
-- Bad: a digital-human product UI is implemented inside the reference example.
-- Bad: the client parses internal Agent objects instead of framework events.
+- Good: masked provider edit retains its credential and invalidates queries.
+- Good: recording and model tests expose loading/result/error/cancel states.
+- Good: reconnect moves connecting -> listening and cleanup is idempotent.
+- Base: `setSinkId` is absent and playback uses the default speaker.
+- Bad: provider-specific fields or external credential fetches in React.
+- Bad: avatar, persona, character assets, or product navigation in the console.
 
 ### 6. Tests Required
 
-- Run npm ci and npm run build from examples/browser-voice-client.
-- Assert exact livekit-client version remains pinned.
-- In browser smoke tests, assert permission flow, one published audio track,
-  Agent subscription, state-event rendering, reconnect, and cleanup.
-- Assert capture constraints enable AEC/NS/AGC.
-- Assert unrelated or invalid data messages do not change state.
-- Render desktop and mobile layouts without text/control overlap.
+- Assert exact `livekit-client` pin and AEC/NS/AGC capture constraints.
+- Assert one microphone publication, topic decoder, reconnect, interruption,
+  remote audio routing fallback, and cleanup.
+- Assert schema fields, secret masking, empty/error/result states, request
+  cancellation, recording cleanup, and object URL revocation.
+- Run typecheck, unit tests, production build, and desktop/mobile browser checks
+  without blank rendering or overlap.
 
 ### 7. Wrong vs Correct
 
 #### Wrong
 
-~~~javascript
-if (topic === "evatar.session.events") renderProductAvatar(payload);
-~~~
+```ts
+fetch(provider.base_url, { headers: { Authorization: apiKey } })
+```
 
 #### Correct
 
-~~~javascript
-if (topic === "evatar.framework.session.events") {
-  const event = decodeSessionEvent(payload);
-  if (event) reduceDiagnosticState(event);
-}
-~~~
+```ts
+api.testProvider(provider.id)
+```
