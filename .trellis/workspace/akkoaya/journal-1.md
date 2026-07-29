@@ -73,3 +73,37 @@ Refocused EvatarFramework on encrypted URL-based ASR/LLM/TTS providers, rebuilt 
 ### Next Steps
 
 - None - task complete
+
+
+## Session 3: External LiveKit voice plugins
+
+**Date**: 2026-07-29
+**Task**: External LiveKit voice plugins
+**Branch**: `main`
+
+### Summary
+
+Created the separate EvatarFramework-plugins repository with remote FunASR STT and CosyVoice2 TTS adapters, integrated static EvatarFramework provider configuration and private runtime resolution, added bounded diagnostics and documentation, and verified both repositories.
+
+### Main Changes
+
+- Detailed change bullets were not supplied; see the summary above.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `36ffcc7` | (see git log) |
+| `b0492f1` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
