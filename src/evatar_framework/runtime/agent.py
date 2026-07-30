@@ -3,7 +3,7 @@ import asyncio
 import logging
 from typing import Any
 
-from ..core.config import Settings, get_settings
+from ..core.config import WAKE_MODES, Settings, get_settings
 from ..core.errors import AudioContractError
 from ..core.events import (
     AgentSessionEventProjector,
@@ -21,6 +21,60 @@ from ..integrations.native_audio.signals import (
 from ..providers.wakeword.openwakeword import OpenWakeWordDetector
 
 logger = logging.getLogger(__name__)
+
+
+def _milliseconds(value: object) -> float | None:
+    if not isinstance(value, int | float) or value < 0:
+        return None
+    return round(float(value) * 1000, 2)
+
+
+def project_pipeline_metric(
+    projector: AgentSessionEventProjector, metrics: Any
+) -> SessionEvent | None:
+    metric_type = getattr(metrics, "type", "")
+    correlation_id = getattr(metrics, "speech_id", None) or getattr(
+        metrics, "request_id", None
+    )
+    if metric_type == "stt_metrics":
+        return projector.pipeline_metric(
+            component="asr",
+            duration_ms=_milliseconds(getattr(metrics, "duration", None)),
+            audio_duration_ms=_milliseconds(getattr(metrics, "audio_duration", None)),
+            streamed=getattr(metrics, "streamed", None),
+            correlation_id=correlation_id,
+        )
+    if metric_type == "llm_metrics":
+        return projector.pipeline_metric(
+            component="llm",
+            duration_ms=_milliseconds(getattr(metrics, "duration", None)),
+            first_response_ms=_milliseconds(getattr(metrics, "ttft", None)),
+            tokens_per_second=getattr(metrics, "tokens_per_second", None),
+            cancelled=getattr(metrics, "cancelled", None),
+            correlation_id=correlation_id,
+        )
+    if metric_type == "tts_metrics":
+        return projector.pipeline_metric(
+            component="tts",
+            duration_ms=_milliseconds(getattr(metrics, "duration", None)),
+            first_response_ms=_milliseconds(getattr(metrics, "ttfb", None)),
+            audio_duration_ms=_milliseconds(getattr(metrics, "audio_duration", None)),
+            cancelled=getattr(metrics, "cancelled", None),
+            streamed=getattr(metrics, "streamed", None),
+            correlation_id=correlation_id,
+        )
+    if metric_type == "eou_metrics":
+        return projector.pipeline_metric(
+            component="eou",
+            duration_ms=_milliseconds(
+                getattr(metrics, "end_of_utterance_delay", None)
+            ),
+            transcription_ms=_milliseconds(
+                getattr(metrics, "transcription_delay", None)
+            ),
+            correlation_id=correlation_id,
+        )
+    return None
 
 
 def run_agent(settings: Settings | None = None) -> None:
@@ -48,8 +102,10 @@ def run_agent(settings: Settings | None = None) -> None:
         logger.info("agent connected to room %s", getattr(ctx.room, "name", "unknown"))
         participant = await ctx.wait_for_participant()
         requested_mode = participant.attributes.get("wake_mode", config.wake_mode)
+        requested_wake_word = participant.attributes.get("wake_word", config.wake_word)
         client_kind = participant.attributes.get("client", "browser")
-        wake_mode = requested_mode if requested_mode in {"continuous", "wake_each_turn"} else config.wake_mode
+        wake_mode = requested_mode if requested_mode in WAKE_MODES else config.wake_mode
+        wake_word = requested_wake_word.strip() or config.wake_word
         projector = AgentSessionEventProjector(getattr(ctx.room, "name", participant.identity))
 
         async def publish_projected(event: SessionEvent) -> None:
@@ -83,9 +139,13 @@ def run_agent(settings: Settings | None = None) -> None:
 
                 task.add_done_callback(log_failure)
 
-        wake_detector = OpenWakeWordDetector(config.wake_word, config.wake_threshold)
+        wake_detector = (
+            None
+            if wake_mode == "disabled"
+            else OpenWakeWordDetector(wake_word, config.wake_threshold)
+        )
         wake_gate = WakeGateProcessor(
-            lambda pcm: wake_detector.accept_pcm(pcm) is not None,
+            lambda pcm: wake_detector is not None and wake_detector.accept_pcm(pcm) is not None,
             mode=wake_mode,
             on_wake=lambda: emit_projected(projector.wake_detected(source="browser")),
         )
@@ -209,6 +269,9 @@ def run_agent(settings: Settings | None = None) -> None:
                 duration=getattr(metrics, "duration", None),
                 ttfb=getattr(metrics, "ttfb", None),
             )
+            projected = project_pipeline_metric(projector, metrics)
+            if projected is not None:
+                emit_projected(projected)
 
         session.on("user_state_changed", on_user_state_changed)
         session.on("agent_state_changed", on_agent_state_changed)

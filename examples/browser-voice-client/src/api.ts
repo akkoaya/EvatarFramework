@@ -96,7 +96,7 @@ export const api = {
   setDefault: (id: string) => request<Provider>(`/api/providers/${id}/default`, { method: 'PUT' }),
   testProvider: (id: string) => request<TestResult>(`/api/providers/${id}/test`, { method: 'POST' }),
   testAsr: async (providerId: string, audio: Blob) => {
-    const form = new FormData(); form.append('audio', audio, 'sample.webm')
+    const form = new FormData(); form.append('audio', audio, audio instanceof File ? audio.name : 'sample.webm')
     const result = await request<{ transcript: string; timing: { total_ms: number } }>(`/api/tests/asr?provider_id=${encodeURIComponent(providerId)}`, { method: 'POST', body: form })
     return { ok: true, output: result.transcript, latency_ms: result.timing.total_ms } satisfies TestResult
   },

@@ -3,6 +3,8 @@ from collections.abc import Callable
 
 from livekit import rtc
 
+from ...core.config import WAKE_MODES
+
 logger = logging.getLogger(__name__)
 
 
@@ -22,15 +24,15 @@ class WakeGateProcessor(rtc.FrameProcessor[rtc.AudioFrame]):
         detector_window_samples: int = 1280,
         on_wake: Callable[[], None] | None = None,
     ) -> None:
-        if mode not in {"wake_each_turn", "continuous"}:
+        if mode not in WAKE_MODES:
             raise ValueError(f"unsupported wake mode: {mode}")
         self._detector = detector
         self._mode = mode
         self._on_wake = on_wake
         self._window_bytes = detector_window_samples * 2
         self._buffer = bytearray()
-        self._enabled = True
-        self._awake = False
+        self._enabled = mode != "disabled"
+        self._awake = mode == "disabled"
 
     @property
     def enabled(self) -> bool:
@@ -49,6 +51,8 @@ class WakeGateProcessor(rtc.FrameProcessor[rtc.AudioFrame]):
             self.sleep()
 
     def sleep(self) -> None:
+        if self._mode == "disabled":
+            return
         self._awake = False
         self._buffer.clear()
 

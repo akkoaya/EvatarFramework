@@ -32,7 +32,7 @@ Deliver a local-first, low-latency voice interaction foundation for a future bro
 - Qwen3.5-4B must run through a pinned vLLM-compatible AutoRound W4A16 Safetensors snapshot. The initial target is a 4096-token context, one request at a time, and measured GPU memory reservation that leaves sufficient capacity for TTS.
 - CosyVoice2-0.5B must run as a streaming worker with one configured fixed voice. Speaker conditioning must be prepared at startup rather than recomputed for every utterance.
 - LLM and TTS streaming must reach `AgentSession` through LiveKit interfaces or an official compatible plugin. Model unavailability and timeout must surface as structured errors.
-- Wake modes remain `continuous` and `wake_each_turn`; browser wake-word detection remains Agent-side. Barge-in must stop TTS playback promptly even before final ASR text is available.
+- Wake modes are `disabled`, `continuous`, and `wake_each_turn`; the browser can select an installed wake-word model for active wake modes, while detection remains Agent-side. Barge-in must stop TTS playback promptly even before final ASR text is available.
 
 ### Local and optional Docker deployment
 

@@ -23,6 +23,7 @@ class EventKind(StrEnum):
     TRANSCRIPT = "transcript"
     TTS = "tts"
     INTERRUPTION = "interruption"
+    METRIC = "metric"
     ERROR = "error"
 
 
@@ -130,6 +131,38 @@ class AgentSessionEventProjector:
 
     def speech_created(self, *, source: str, user_initiated: bool) -> SessionEvent:
         return self._event(EventKind.TTS, "speech_created", source=source, user_initiated=user_initiated)
+
+    def pipeline_metric(
+        self,
+        *,
+        component: str,
+        duration_ms: float | None = None,
+        first_response_ms: float | None = None,
+        audio_duration_ms: float | None = None,
+        transcription_ms: float | None = None,
+        tokens_per_second: float | None = None,
+        cancelled: bool | None = None,
+        streamed: bool | None = None,
+        correlation_id: str | None = None,
+    ) -> SessionEvent:
+        values: dict[str, object] = {"component": component}
+        values.update(
+            {
+                key: value
+                for key, value in {
+                    "duration_ms": duration_ms,
+                    "first_response_ms": first_response_ms,
+                    "audio_duration_ms": audio_duration_ms,
+                    "transcription_ms": transcription_ms,
+                    "tokens_per_second": tokens_per_second,
+                    "cancelled": cancelled,
+                    "streamed": streamed,
+                    "correlation_id": correlation_id,
+                }.items()
+                if value is not None
+            }
+        )
+        return self._event(EventKind.METRIC, "pipeline_metric", **values)
 
     def closed(self, *, reason: str, error: str | None = None) -> SessionEvent:
         return self._event(EventKind.SESSION, "closed", reason=reason, error=error)

@@ -11,7 +11,8 @@ is a product-neutral localhost operations tool.
 ### 2. Signatures
 
 - Routes: `/overview`, `/providers`, `/audio`, `/models`, `/session`.
-- Token request: `POST /api/token` with `identity` and `wake_mode`; response
+- Token request: `POST /api/token` with `identity`, `wake_mode`, and an optional
+  wake-word model ID; response
   includes `session_event_topic`.
 - Provider forms consume `GET /api/providers/schema` field definitions.
 - Secret edit value `[__HIDDEN__]` means retain the configured value.
@@ -28,6 +29,9 @@ is a product-neutral localhost operations tool.
 - Attach subscribed audio, apply `setSinkId` when available, and detach on
   unsubscribe/disconnect.
 - Decode only version-1 events on the response-provided topic.
+- Session diagnostics consume framework `pipeline_metric` events and display
+  end-of-utterance, ASR, LLM, TTS, and speech-end-to-playback latency in
+  milliseconds. React never inspects LiveKit SDK metric types.
 - MediaRecorder, MediaStream tracks, AudioContext, animation frames, audio
   elements, abort controllers, and object URLs are cleaned up on replacement or
   unmount.
@@ -55,6 +59,8 @@ is a product-neutral localhost operations tool.
 - Assert exact `livekit-client` pin and AEC/NS/AGC capture constraints.
 - Assert one microphone publication, topic decoder, reconnect, interruption,
   remote audio routing fallback, and cleanup.
+- Assert pipeline metric decoding, invalid component rejection, and bounded
+  speech-end-to-playback calculations from framework event timestamps.
 - Assert schema fields, secret masking, empty/error/result states, request
   cancellation, recording cleanup, and object URL revocation.
 - Run typecheck, unit tests, production build, and desktop/mobile browser checks

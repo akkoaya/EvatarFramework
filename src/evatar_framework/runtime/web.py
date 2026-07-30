@@ -37,6 +37,7 @@ def create_app(settings: Settings | None = None):
     class TokenRequest(BaseModel):
         identity: str = Field(min_length=1, max_length=128)
         wake_mode: WakeMode
+        wake_word: str | None = Field(default=None, min_length=1, max_length=260)
 
     class RegistrationRequest(BaseModel):
         user_id: str = Field(min_length=1, max_length=128)
@@ -70,6 +71,11 @@ def create_app(settings: Settings | None = None):
                 identity=request.identity,
                 client="browser",
                 wake_mode=request.wake_mode,
+                wake_word=(
+                    None
+                    if request.wake_mode == "disabled"
+                    else (request.wake_word or config.wake_word).strip()
+                ),
             )
         except RuntimeError as exc:
             raise HTTPException(status_code=503, detail="livekit-api is not installed") from exc

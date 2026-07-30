@@ -1,4 +1,5 @@
 import json
+from types import SimpleNamespace
 
 import pytest
 
@@ -11,6 +12,7 @@ from evatar_framework.core.events import (
     encode_session_event,
 )
 from evatar_framework.providers.wakeword.openwakeword import WakeDetector
+from evatar_framework.runtime.agent import project_pipeline_metric
 
 
 def test_wake_detector_threshold() -> None:
@@ -65,3 +67,75 @@ def test_projected_event_has_stable_livekit_data_contract() -> None:
 def test_session_event_decoder_rejects_unknown_versions() -> None:
     with pytest.raises(EventContractError):
         decode_session_event('{"version":2}')
+
+
+@pytest.mark.parametrize(
+    ("metrics", "component", "expected"),
+    [
+        (
+            SimpleNamespace(
+                type="stt_metrics",
+                duration=0.42,
+                audio_duration=1.5,
+                streamed=True,
+                request_id="stt-1",
+            ),
+            "asr",
+            {"duration_ms": 420.0, "audio_duration_ms": 1500.0},
+        ),
+        (
+            SimpleNamespace(
+                type="llm_metrics",
+                duration=1.2,
+                ttft=0.18,
+                tokens_per_second=21.5,
+                cancelled=False,
+                speech_id="speech-1",
+            ),
+            "llm",
+            {"duration_ms": 1200.0, "first_response_ms": 180.0},
+        ),
+        (
+            SimpleNamespace(
+                type="tts_metrics",
+                duration=0.8,
+                ttfb=0.25,
+                audio_duration=2.1,
+                cancelled=False,
+                streamed=False,
+                speech_id="speech-1",
+            ),
+            "tts",
+            {"duration_ms": 800.0, "first_response_ms": 250.0},
+        ),
+        (
+            SimpleNamespace(
+                type="eou_metrics",
+                end_of_utterance_delay=0.31,
+                transcription_delay=0.22,
+                speech_id="speech-1",
+            ),
+            "eou",
+            {"duration_ms": 310.0, "transcription_ms": 220.0},
+        ),
+    ],
+)
+def test_livekit_metrics_are_projected_to_framework_events(
+    metrics: SimpleNamespace, component: str, expected: dict[str, float]
+) -> None:
+    event = project_pipeline_metric(AgentSessionEventProjector("room-1"), metrics)
+
+    assert event is not None
+    assert event.kind is EventKind.METRIC
+    assert event.name == "pipeline_metric"
+    assert event.payload["component"] == component
+    assert event.payload.items() >= expected.items()
+
+
+def test_unknown_livekit_metric_is_not_projected() -> None:
+    assert (
+        project_pipeline_metric(
+            AgentSessionEventProjector("room-1"), SimpleNamespace(type="vad_metrics")
+        )
+        is None
+    )

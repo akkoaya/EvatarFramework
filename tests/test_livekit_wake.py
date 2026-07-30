@@ -36,3 +36,15 @@ def test_continuous_gate_sleeps_only_when_agent_session_commands_it() -> None:
     gate.sleep()
     assert not gate.awake
     assert not any(gate._process(frame(0)).data)
+
+
+def test_disabled_gate_passes_audio_without_running_detector() -> None:
+    calls: list[bytes] = []
+    gate = WakeGateProcessor(lambda pcm: calls.append(pcm) is None, mode="disabled")
+    source = frame()
+
+    assert bytes(gate._process(source).data) == bytes(source.data)
+    gate.sleep()
+    assert gate.awake
+    assert bytes(gate._process(source).data) == bytes(source.data)
+    assert calls == []

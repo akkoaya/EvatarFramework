@@ -7,7 +7,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from .events import DEFAULT_SESSION_EVENT_TOPIC
 
-WakeMode = Literal["wake_each_turn", "continuous"]
+WakeMode = Literal["disabled", "wake_each_turn", "continuous"]
+WAKE_MODES = frozenset({"disabled", "wake_each_turn", "continuous"})
 SpeakerMode = Literal["registered", "session"]
 
 
