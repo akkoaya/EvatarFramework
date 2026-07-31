@@ -2,6 +2,7 @@
 from dataclasses import asdict
 from pathlib import Path
 from threading import Lock
+from uuid import uuid4
 
 from ..core.config import Settings, WakeMode
 from ..integrations.livekit.tokens import create_room_token
@@ -65,6 +66,7 @@ def create_app(settings: Settings | None = None):
 
     @app.post("/api/token")
     def create_token(request: TokenRequest) -> dict[str, str]:
+        room = f"{config.livekit_room}-{uuid4().hex}"
         try:
             token = create_room_token(
                 config,
@@ -76,13 +78,14 @@ def create_app(settings: Settings | None = None):
                     if request.wake_mode == "disabled"
                     else (request.wake_word or config.wake_word).strip()
                 ),
+                room=room,
             )
         except RuntimeError as exc:
             raise HTTPException(status_code=503, detail="livekit-api is not installed") from exc
         return {
             "token": token,
             "url": config.livekit_public_url,
-            "room": config.livekit_room,
+            "room": room,
             "session_event_topic": config.session_event_topic,
         }
 

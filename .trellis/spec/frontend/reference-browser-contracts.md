@@ -12,8 +12,8 @@ is a product-neutral localhost operations tool.
 
 - Routes: `/overview`, `/providers`, `/audio`, `/models`, `/session`.
 - Token request: `POST /api/token` with `identity`, `wake_mode`, and an optional
-  wake-word model ID; response
-  includes `session_event_topic`.
+  wake-word model ID; response includes the unique browser `room` and
+  `session_event_topic`.
 - Provider forms consume `GET /api/providers/schema` field definitions.
 - Secret edit value `[__HIDDEN__]` means retain the configured value.
 - Supported session display states: idle, connecting, listening, thinking,
@@ -26,6 +26,11 @@ is a product-neutral localhost operations tool.
 - The browser calls only the framework API and never sends credentials directly
   to an external provider.
 - Publish exactly one LiveKit microphone track with AEC, NS, AGC, and mono.
+- Microphone publication does not prove pipeline readiness. Keep the session in
+  `connecting` with a waiting-for-Agent detail until an `agent-*` remote
+  participant is present; only then transition to `listening`.
+- Bound the Agent wait. On timeout, stop the microphone, disconnect the room,
+  and show actionable worker-start guidance instead of silent empty metrics.
 - Attach subscribed audio, apply `setSinkId` when available, and detach on
   unsubscribe/disconnect.
 - Decode only version-1 events on the response-provided topic.
@@ -39,6 +44,8 @@ is a product-neutral localhost operations tool.
 ### 4. Validation & Error Matrix
 
 - Token non-2xx/capture denial -> clean partial room state and restore controls.
+- Agent absent after the bounded readiness timeout -> clean microphone and room
+  state, then show an actionable Agent Worker error.
 - Schema/list failure -> show error; do not invent an adapter form.
 - No enabled test provider -> empty state and disabled execution.
 - Invalid/unrelated event -> ignore without changing display state.
@@ -50,6 +57,8 @@ is a product-neutral localhost operations tool.
 - Good: masked provider edit retains its credential and invalidates queries.
 - Good: recording and model tests expose loading/result/error/cancel states.
 - Good: reconnect moves connecting -> listening and cleanup is idempotent.
+- Good: microphone publication shows that the client is waiting for Agent; an
+  `agent-*` participant then moves the session to listening.
 - Base: `setSinkId` is absent and playback uses the default speaker.
 - Bad: provider-specific fields or external credential fetches in React.
 - Bad: avatar, persona, character assets, or product navigation in the console.
@@ -58,7 +67,7 @@ is a product-neutral localhost operations tool.
 
 - Assert exact `livekit-client` pin and AEC/NS/AGC capture constraints.
 - Assert one microphone publication, topic decoder, reconnect, interruption,
-  remote audio routing fallback, and cleanup.
+  Agent readiness/timeout behavior, remote audio routing fallback, and cleanup.
 - Assert pipeline metric decoding, invalid component rejection, and bounded
   speech-end-to-playback calculations from framework event timestamps.
 - Assert schema fields, secret masking, empty/error/result states, request

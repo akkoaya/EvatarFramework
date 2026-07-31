@@ -167,8 +167,14 @@ class AgentSessionEventProjector:
     def closed(self, *, reason: str, error: str | None = None) -> SessionEvent:
         return self._event(EventKind.SESSION, "closed", reason=reason, error=error)
 
-    def error(self, *, source: str, error: str) -> SessionEvent:
-        return self._event(EventKind.ERROR, "agent_error", source=source, error=error)
+    def error(self, *, source: str, error: str, recoverable: bool) -> SessionEvent:
+        return self._event(
+            EventKind.ERROR,
+            "agent_error",
+            source=source,
+            error=error,
+            recoverable=recoverable,
+        )
 
     def _event(self, kind: EventKind, name: str, **payload: object) -> SessionEvent:
         return SessionEvent(kind, name, self.session_id, payload)

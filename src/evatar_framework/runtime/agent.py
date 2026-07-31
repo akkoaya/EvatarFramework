@@ -92,10 +92,17 @@ def run_agent(settings: Settings | None = None) -> None:
         from livekit.agents.voice.room_io import AudioInputOptions, RoomOptions
         from livekit.plugins import silero
 
-        from ..integrations.livekit.providers import resolve_livekit_providers
+        from ..integrations.livekit.providers import (
+            preload_livekit_plugins,
+            resolve_livekit_providers,
+        )
         from .provider_api import create_provider_service
     except ImportError as exc:
         raise RuntimeError("livekit-agents runtime extra is required") from exc
+
+    # LiveKit plugins register themselves during import and require the worker's
+    # main thread. Provider instances are still created inside each job.
+    preload_livekit_plugins()
 
     async def entrypoint(ctx: JobContext) -> None:
         await ctx.connect()
@@ -151,6 +158,16 @@ def run_agent(settings: Settings | None = None) -> None:
         )
         vad = silero.VAD.load(force_cpu=True)
         selected = resolve_livekit_providers(create_provider_service(config))
+        start_tts_prewarm = getattr(selected.tts, "start_prewarm", None)
+        if callable(start_tts_prewarm):
+            prewarm_task = start_tts_prewarm()
+            if prewarm_task is not None:
+
+                def log_prewarm_failure(completed: asyncio.Task[None]) -> None:
+                    if not completed.cancelled() and completed.exception() is not None:
+                        logger.warning("TTS prewarm failed: %s", completed.exception())
+
+                prewarm_task.add_done_callback(log_prewarm_failure)
         session: AgentSession[None] = AgentSession(
             vad=vad,
             stt=selected.stt,
@@ -245,7 +262,9 @@ def run_agent(settings: Settings | None = None) -> None:
         def on_error(event: Any) -> None:
             emit_projected(
                 projector.error(
-                    source=type(event.source).__name__, error=type(event.error).__name__
+                    source=type(event.source).__name__,
+                    error=type(event.error).__name__,
+                    recoverable=bool(getattr(event.error, "recoverable", False)),
                 )
             )
 

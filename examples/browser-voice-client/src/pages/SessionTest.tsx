@@ -1,4 +1,4 @@
-import { Room, RoomEvent, Track, createLocalAudioTrack, type LocalAudioTrack, type RemoteTrack } from 'livekit-client'
+import { Room, RoomEvent, Track, createLocalAudioTrack, type LocalAudioTrack, type RemoteParticipant, type RemoteTrack } from 'livekit-client'
 import { Activity, BrainCircuit, Clock3, Mic, PhoneOff, Radio, RotateCcw, Volume2 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Badge, ErrorBox, PageHeader, Panel } from '../components'
@@ -58,6 +58,39 @@ export const SESSION_CAPTURE_OPTIONS = {
 } as const
 
 const formatMs = (value: number | undefined) => value === undefined ? '-' : `${Math.round(value)} ms`
+export const AGENT_CONNECTION_TIMEOUT_MS = 10_000
+
+export function isAgentParticipant(participant: Pick<RemoteParticipant, 'identity'>): boolean {
+  return participant.identity.startsWith('agent-')
+}
+
+export function isRecoverableAgentError(event: SessionEvent): boolean {
+  return event.kind === 'error' && event.name === 'agent_error' && event.payload.recoverable === true
+}
+
+export function waitForAgentParticipant(room: Room, timeoutMs = AGENT_CONNECTION_TIMEOUT_MS): Promise<void> {
+  if ([...room.remoteParticipants.values()].some(isAgentParticipant)) return Promise.resolve()
+  return new Promise((resolve, reject) => {
+    const cleanup = () => {
+      clearTimeout(timeout)
+      room.off(RoomEvent.ParticipantConnected, connected)
+      room.off(RoomEvent.Disconnected, disconnected)
+    }
+    const connected = (participant: RemoteParticipant) => {
+      if (!isAgentParticipant(participant)) return
+      cleanup(); resolve()
+    }
+    const disconnected = () => { cleanup(); reject(new Error('等待 Agent 时会话已断开')) }
+    const timeout = window.setTimeout(() => {
+      cleanup(); reject(new Error('Agent 连接超时，请确认 Agent Worker 正在运行后重试'))
+    }, timeoutMs)
+    room.on(RoomEvent.ParticipantConnected, connected)
+    room.on(RoomEvent.Disconnected, disconnected)
+    if ([...room.remoteParticipants.values()].some(isAgentParticipant)) {
+      cleanup(); resolve()
+    }
+  })
+}
 
 export function sessionTokenRequest(identity: string, wakeMode: WakeMode, wakeWord: string) {
   return {
@@ -119,6 +152,11 @@ export function SessionTest() {
     setMetrics(previous => [metric, ...previous].slice(0, 20))
   }, [])
 
+  const failSession = async (message: string) => {
+    await disconnect()
+    setState('error'); setDetail(message); setError(new Error(message))
+  }
+
   const connect = async () => {
     if (roomRef.current) return
     if (mode !== 'disabled' && !wakeWord.trim()) {
@@ -133,6 +171,10 @@ export function SessionTest() {
       if (credentials.session_event_topic) topicRef.current = credentials.session_event_topic
       const room = new Room({ adaptiveStream: true, dynacast: true }); roomRef.current = room
       room.on(RoomEvent.Disconnected, () => void disconnect())
+      room.on(RoomEvent.ParticipantDisconnected, participant => {
+        if (disconnecting.current || !isAgentParticipant(participant)) return
+        void failSession('Agent 已断开，请重新开始会话')
+      })
       room.on(RoomEvent.TrackSubscribed, track => { if (track.kind === Track.Kind.Audio) void attachAudio(track).catch(setError) })
       room.on(RoomEvent.TrackUnsubscribed, track => { if (track.kind === Track.Kind.Audio) for (const element of track.detach()) { audioElements.current.delete(element as HTMLAudioElement); element.remove() } })
       room.on(RoomEvent.DataReceived, (payload, _participant, _kind, topic) => {
@@ -144,9 +186,12 @@ export function SessionTest() {
           if (endToEnd) addMetric(endToEnd)
           speechEndedAtRef.current = undefined
         }
-        if (event.kind === 'error') { setState('error'); setDetail('Agent 不可用') }
+        if (isRecoverableAgentError(event)) setDetail('Provider 暂时不可用，正在自动重试')
+        else if (event.kind === 'error') void failSession('Agent 遇到不可恢复错误，请重新开始会话')
         else if (event.kind === 'interruption') setState('interrupted')
-        else if (event.name === 'agent_state_changed' && ['thinking', 'speaking', 'listening'].includes(String(event.payload.new_state))) setState(event.payload.new_state as SessionState)
+        else if (event.name === 'agent_state_changed' && ['thinking', 'speaking', 'listening'].includes(String(event.payload.new_state))) {
+          setState(event.payload.new_state as SessionState); setDetail('')
+        }
         else if (event.name === 'closed') void disconnect()
       })
       room.on(RoomEvent.Reconnecting, () => { setState('connecting'); setDetail('正在重新连接') })
@@ -155,7 +200,9 @@ export function SessionTest() {
       const track = await createLocalAudioTrack({ deviceId: microphone || undefined, ...SESSION_CAPTURE_OPTIONS })
       microphoneRef.current = track
       await room.localParticipant.publishTrack(track, { source: Track.Source.Microphone })
-      await refreshDevices(); setState('listening'); setDetail('麦克风已发布')
+      await refreshDevices(); setDetail('麦克风已发布，正在等待 Agent')
+      await waitForAgentParticipant(room)
+      setState('listening'); setDetail('Agent 已连接，麦克风正在传输')
     } catch (cause) { await disconnect(); setState('error'); setError(cause) }
   }
 

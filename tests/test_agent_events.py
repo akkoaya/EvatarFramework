@@ -69,6 +69,18 @@ def test_session_event_decoder_rejects_unknown_versions() -> None:
         decode_session_event('{"version":2}')
 
 
+def test_agent_error_preserves_recoverability() -> None:
+    event = AgentSessionEventProjector("room-1").error(
+        source="FunASRSTT", error="STTError", recoverable=True
+    )
+
+    assert event.payload == {
+        "source": "FunASRSTT",
+        "error": "STTError",
+        "recoverable": True,
+    }
+
+
 @pytest.mark.parametrize(
     ("metrics", "component", "expected"),
     [

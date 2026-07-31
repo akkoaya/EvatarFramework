@@ -12,6 +12,7 @@ def create_room_token(
     client: ClientKind,
     wake_mode: WakeMode,
     wake_word: str | None = None,
+    room: str | None = None,
 ) -> str:
     try:
         from livekit import api
@@ -20,7 +21,7 @@ def create_room_token(
 
     grants = api.VideoGrants(
         room_join=True,
-        room=settings.livekit_room,
+        room=room or settings.livekit_room,
         can_update_own_metadata=True,
     )
     attributes: dict[str, str] = {"wake_mode": wake_mode, "client": client}

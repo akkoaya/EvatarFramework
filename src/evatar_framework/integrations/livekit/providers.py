@@ -15,11 +15,16 @@ class LiveKitProviders:
     tts: Any
 
 
-def resolve_livekit_providers(service: ProviderService) -> LiveKitProviders:
+def preload_livekit_plugins() -> Any:
+    """Register LiveKit plugins before jobs enter their worker thread."""
     try:
-        from livekit.plugins import openai
+        return importlib.import_module("livekit.plugins.openai")
     except ImportError as exc:
         raise RuntimeError("livekit OpenAI plugin is required") from exc
+
+
+def resolve_livekit_providers(service: ProviderService) -> LiveKitProviders:
+    openai = preload_livekit_plugins()
     asr, asr_secrets = service.resolve_default(Capability.ASR)
     llm, llm_secrets = service.resolve_default(Capability.LLM)
     tts, tts_secrets = service.resolve_default(Capability.TTS)
@@ -37,7 +42,7 @@ def resolve_livekit_providers(service: ProviderService) -> LiveKitProviders:
         "api_key": llm_secrets.get("api_key", "local"),
     }
     reasoning = llm.settings.get("reasoning_effort")
-    if reasoning and reasoning != "none":
+    if reasoning:
         llm_kwargs["reasoning_effort"] = reasoning
     if asr.adapter_id == "remote-streaming-asr":
         from .remote_stt import RemoteStreamingSTT

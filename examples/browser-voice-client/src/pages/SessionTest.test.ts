@@ -1,10 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import { AUDIO_CAPTURE_CONSTRAINTS } from './AudioLab'
-import { decodeSessionEvent, endToEndMetric, metricFromSessionEvent, SESSION_CAPTURE_OPTIONS, sessionTokenRequest } from './SessionTest'
+import { decodeSessionEvent, endToEndMetric, isAgentParticipant, isRecoverableAgentError, metricFromSessionEvent, SESSION_CAPTURE_OPTIONS, sessionTokenRequest } from './SessionTest'
 
 const encoder = new TextEncoder()
 
 describe('session browser contracts', () => {
+  it('recognizes only LiveKit agent participant identities as ready', () => {
+    expect(isAgentParticipant({ identity: 'agent-AJ_123' })).toBe(true)
+    expect(isAgentParticipant({ identity: 'browser-123' })).toBe(false)
+  })
+  it('keeps recoverable provider errors distinct from fatal agent failures', () => {
+    expect(isRecoverableAgentError({ version: 1, kind: 'error', name: 'agent_error', payload: { recoverable: true } })).toBe(true)
+    expect(isRecoverableAgentError({ version: 1, kind: 'error', name: 'agent_error', payload: { recoverable: false } })).toBe(false)
+  })
   it('decodes only versioned events on the configured topic', () => {
     const payload = encoder.encode(JSON.stringify({ version: 1, name: 'agent_state_changed', payload: { new_state: 'listening' } }))
     expect(decodeSessionEvent(payload, 'consumer.events', 'consumer.events')?.name).toBe('agent_state_changed')

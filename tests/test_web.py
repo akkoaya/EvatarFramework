@@ -30,11 +30,13 @@ def test_web_health_token_and_registration(tmp_path: Path) -> None:
             },
         )
         assert token.status_code == 200
-        assert token.json()["room"] == settings.livekit_room
+        first_room = token.json()["room"]
+        assert first_room.startswith(f"{settings.livekit_room}-")
         assert token.json()["session_event_topic"] == "consumer.session.events"
         encoded_payload = token.json()["token"].split(".")[1]
         encoded_payload += "=" * (-len(encoded_payload) % 4)
         claims = json.loads(base64.urlsafe_b64decode(encoded_payload))
+        assert claims["video"]["room"] == first_room
         assert claims["attributes"] == {
             "wake_mode": "continuous",
             "client": "browser",
@@ -44,9 +46,12 @@ def test_web_health_token_and_registration(tmp_path: Path) -> None:
             "/api/token", json={"identity": "hands-free", "wake_mode": "disabled"}
         )
         assert hands_free.status_code == 200
+        assert hands_free.json()["room"].startswith(f"{settings.livekit_room}-")
+        assert hands_free.json()["room"] != first_room
         hands_free_payload = hands_free.json()["token"].split(".")[1]
         hands_free_payload += "=" * (-len(hands_free_payload) % 4)
         hands_free_claims = json.loads(base64.urlsafe_b64decode(hands_free_payload))
+        assert hands_free_claims["video"]["room"] == hands_free.json()["room"]
         assert hands_free_claims["attributes"] == {
             "wake_mode": "disabled",
             "client": "browser",
