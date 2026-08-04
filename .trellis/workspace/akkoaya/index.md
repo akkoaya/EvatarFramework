@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 3
-- **Last Active**: 2026-07-29
+- **Total Sessions**: 4
+- **Last Active**: 2026-08-04
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~109 | Active |
+| `journal-1.md` | ~143 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 4 | 2026-08-04 | Finalize edge voice pipeline and local plugin adapters | `f53aaa0`, `8750f4f` | `main` |
 | 3 | 2026-07-29 | External LiveKit voice plugins | `36ffcc7`, `b0492f1` | `main` |
 | 2 | 2026-07-29 | Remote provider integrations and operations console | `ba22313`, `9c03b14`, `52235b5`, `3e0b2ce` | `main` |
 | 1 | 2026-07-29 | EvatarFramework repository redesign | `75dabb5` | `main` |

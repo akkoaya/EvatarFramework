@@ -107,3 +107,37 @@ Created the separate EvatarFramework-plugins repository with remote FunASR STT a
 ### Next Steps
 
 - None - task complete
+
+
+## Session 4: Finalize edge voice pipeline and local plugin adapters
+
+**Date**: 2026-08-04
+**Task**: Finalize edge voice pipeline and local plugin adapters
+**Branch**: `main`
+
+### Summary
+
+Rewrote EvatarFramework README with current LiveKit Agent architecture, edge deployment boundaries, provider setup, and acknowledgements. Committed framework stabilization and frontend/backend contracts in f53aaa0. Committed EvatarFramework-plugins migration from FunASR/CosyVoice2 to in-process sherpa-onnx streaming STT, MeloTTS VITS, optional Piper, bilingual contracts, and tests in 8750f4f. Validation: framework 99 passed, 1 skipped; plugins 22 passed; Ruff and strict mypy passed for both packages. Archived 07-31-mature-livekit-voice-pipeline; uv.lock remains intentionally uncommitted in the plugins repository.
+
+### Main Changes
+
+- Detailed change bullets were not supplied; see the summary above.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `f53aaa0` | (see git log) |
+| `8750f4f` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
