@@ -1,0 +1,4 @@
+{"file":".trellis/spec/backend/livekit-voice-contracts.md","reason":"Defines the existing LiveKit, AgentSession, provider, deployment, and event boundaries to preserve."}
+{"file":".trellis/spec/frontend/reference-browser-contracts.md","reason":"Defines browser session, event parsing, reconnect, and example-client behavior."}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"The task changes event and health payloads across runtime, HTTP API, and browser state."}
+{"file":".trellis/spec/guides/code-reuse-thinking-guide.md","reason":"Turn defaults, status values, error codes, and correlation fields must be centralized."}
