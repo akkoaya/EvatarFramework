@@ -22,6 +22,7 @@ export function AudioLab() {
   const frameRef = useRef<number | undefined>(undefined)
   const timerRef = useRef<number | undefined>(undefined)
   const startedRef = useRef(0)
+  const disposedRef = useRef(false)
   const audioRef = useRef<HTMLAudioElement>(null)
 
   const refreshDevices = useCallback(async () => {
@@ -30,8 +31,10 @@ export function AudioLab() {
   }, [])
 
   const stopCapture = useCallback(() => {
-    if (frameRef.current) cancelAnimationFrame(frameRef.current)
-    if (timerRef.current) window.clearInterval(timerRef.current)
+    if (frameRef.current !== undefined) cancelAnimationFrame(frameRef.current)
+    if (timerRef.current !== undefined) window.clearInterval(timerRef.current)
+    frameRef.current = undefined
+    timerRef.current = undefined
     streamRef.current?.getTracks().forEach(track => track.stop())
     streamRef.current = undefined
     void contextRef.current?.close()
@@ -40,10 +43,12 @@ export function AudioLab() {
   }, [])
 
   useEffect(() => {
+    disposedRef.current = false
     void refreshDevices().catch(() => undefined)
     const listener = () => void refreshDevices()
     navigator.mediaDevices.addEventListener?.('devicechange', listener)
     return () => {
+      disposedRef.current = true
       navigator.mediaDevices.removeEventListener?.('devicechange', listener)
       recorderRef.current?.state === 'recording' && recorderRef.current.stop()
       stopCapture()
@@ -69,10 +74,15 @@ export function AudioLab() {
       startedRef.current = performance.now()
       recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data) }
       recorder.onstop = () => {
+        if (disposedRef.current) {
+          stopCapture()
+          recorderRef.current = undefined
+          return
+        }
         const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' })
         const duration = performance.now() - startedRef.current
         setClip(previous => { if (previous) URL.revokeObjectURL(previous.url); return { url: URL.createObjectURL(blob), blob, duration } })
-        stopCapture(); setRecording(false)
+        stopCapture(); recorderRef.current = undefined; setRecording(false)
       }
       recorder.start(250); setRecording(true); setElapsed(0)
       timerRef.current = window.setInterval(() => setElapsed(performance.now() - startedRef.current), 100)
@@ -80,10 +90,11 @@ export function AudioLab() {
     } catch (cause) { stopCapture(); setRecording(false); setError(cause) }
   }
   const stop = () => recorderRef.current?.state === 'recording' && recorderRef.current.stop()
-  const applySink = async () => {
+  const applySink = useCallback(async () => {
     const audio = audioRef.current as (HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }) | null
     if (audio?.setSinkId) await audio.setSinkId(outputId)
-  }
+  }, [outputId])
+  useEffect(() => { if (clip) void applySink().catch(setError) }, [applySink, clip])
 
   return <>
     <PageHeader title="音频实验室" description="检查浏览器采集、输入电平、录音及指定输出设备的播放。" />

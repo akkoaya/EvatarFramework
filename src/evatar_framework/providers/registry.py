@@ -26,36 +26,42 @@ ADAPTERS: tuple[AdapterDefinition, ...] = (
         supports_streaming=True,
     ),
     AdapterDefinition(
-        "funasr-streaming",
+        "sherpa-onnx-streaming",
         Capability.ASR,
-        "FunASR streaming",
-        _COMMON_FIELDS
-        + (
-            FieldSchema("websocket_url", FieldKind.URL, "Realtime WebSocket URL", required=True),
+        "Sherpa ONNX streaming (local CPU)",
+        (
+            FieldSchema("tokens_path", FieldKind.TEXT, "Tokens path", required=True),
+            FieldSchema("encoder_path", FieldKind.TEXT, "Encoder ONNX path", required=True),
+            FieldSchema("decoder_path", FieldKind.TEXT, "Decoder ONNX path", required=True),
+            FieldSchema("joiner_path", FieldKind.TEXT, "Joiner ONNX path", required=True),
             FieldSchema(
-                "mode",
+                "model_type",
                 FieldKind.SELECT,
-                "Recognition mode",
-                default="2pass",
-                options=("online", "2pass"),
+                "Sherpa model type",
+                default="zipformer",
+                options=("zipformer", "zipformer2", "conformer", "lstm"),
             ),
             FieldSchema("sample_rate", FieldKind.NUMBER, "Sample rate", default=16000),
-            FieldSchema("chunk_size", FieldKind.TEXT, "Chunk size", default="5,10,5"),
+            FieldSchema("feature_dim", FieldKind.NUMBER, "Feature dimension", default=80),
+            FieldSchema("num_threads", FieldKind.NUMBER, "CPU threads", default=2),
             FieldSchema(
-                "encoder_chunk_look_back", FieldKind.NUMBER, "Encoder look-back", default=4
-            ),
-            FieldSchema(
-                "decoder_chunk_look_back", FieldKind.NUMBER, "Decoder look-back", default=1
-            ),
-            FieldSchema(
-                "use_itn",
+                "decoding_method",
                 FieldKind.SELECT,
-                "Inverse text normalization",
-                default="true",
-                options=("true", "false"),
+                "Decoding method",
+                default="greedy_search",
+                options=("greedy_search", "modified_beam_search"),
             ),
-            FieldSchema("hotwords", FieldKind.TEXT, "Hotwords"),
-            FieldSchema("language", FieldKind.TEXT, "Language"),
+            FieldSchema("max_active_paths", FieldKind.NUMBER, "Maximum active paths", default=4),
+            FieldSchema("endpoint_silence", FieldKind.NUMBER, "Finalization silence", default=0.8),
+            FieldSchema("min_rms", FieldKind.NUMBER, "Minimum input RMS", default=0.01),
+            FieldSchema(
+                "min_speech_duration",
+                FieldKind.NUMBER,
+                "Minimum voiced duration",
+                default=0.1,
+            ),
+            FieldSchema("pre_roll_duration", FieldKind.NUMBER, "Speech pre-roll", default=0.2),
+            FieldSchema("language", FieldKind.TEXT, "Language", default="zh"),
         ),
         supports_streaming=True,
     ),
@@ -93,26 +99,39 @@ ADAPTERS: tuple[AdapterDefinition, ...] = (
         ),
     ),
     AdapterDefinition(
-        "cosyvoice2",
+        "piper",
         Capability.TTS,
-        "CosyVoice2",
-        _COMMON_FIELDS
-        + (
-            FieldSchema(
-                "mode",
-                FieldKind.SELECT,
-                "Synthesis mode",
-                default="sft",
-                options=("sft", "zero_shot", "cross_lingual", "instruct", "instruct2"),
-            ),
+        "Piper (local CPU)",
+        (
+            FieldSchema("model_path", FieldKind.TEXT, "ONNX model path", required=True),
+            FieldSchema("config_path", FieldKind.TEXT, "Voice config path"),
+            FieldSchema("speed", FieldKind.NUMBER, "Speech speed", default=1.0),
+            FieldSchema("volume", FieldKind.NUMBER, "Volume", default=1.0),
+            FieldSchema("noise_scale", FieldKind.NUMBER, "Noise scale", default=0.667),
+            FieldSchema("noise_w", FieldKind.NUMBER, "Phoneme width noise", default=0.8),
             FieldSchema("speaker_id", FieldKind.TEXT, "Speaker ID"),
-            FieldSchema("prompt_text", FieldKind.TEXT, "Prompt text"),
-            FieldSchema("prompt_audio_url", FieldKind.URL, "Prompt audio URL"),
-            FieldSchema("instruct_text", FieldKind.TEXT, "Instruction"),
-            FieldSchema("sample_rate", FieldKind.NUMBER, "Sample rate", default=22050),
             FieldSchema(
-                "max_prompt_bytes", FieldKind.NUMBER, "Maximum prompt bytes", default=10485760
+                "max_audio_bytes", FieldKind.NUMBER, "Maximum audio bytes", default=20971520
             ),
+        ),
+    ),
+    AdapterDefinition(
+        "sherpa-melo-tts",
+        Capability.TTS,
+        "MeloTTS ONNX (local CPU)",
+        (
+            FieldSchema("model_path", FieldKind.TEXT, "VITS ONNX model path", required=True),
+            FieldSchema("lexicon_path", FieldKind.TEXT, "Lexicon path", required=True),
+            FieldSchema("tokens_path", FieldKind.TEXT, "Tokens path", required=True),
+            FieldSchema("date_fst", FieldKind.TEXT, "Date rule FST", required=True),
+            FieldSchema("number_fst", FieldKind.TEXT, "Number rule FST", required=True),
+            FieldSchema("phone_fst", FieldKind.TEXT, "Phone rule FST", required=True),
+            FieldSchema("num_threads", FieldKind.NUMBER, "CPU threads", default=2),
+            FieldSchema("sid", FieldKind.NUMBER, "Speaker ID", default=0),
+            FieldSchema("speed", FieldKind.NUMBER, "Speech speed", default=1.0),
+            FieldSchema("noise_scale", FieldKind.NUMBER, "Noise scale", default=0.667),
+            FieldSchema("noise_scale_w", FieldKind.NUMBER, "Noise width scale", default=0.8),
+            FieldSchema("max_chunk_chars", FieldKind.NUMBER, "Maximum TTS chunk characters", default=32),
             FieldSchema(
                 "max_audio_bytes", FieldKind.NUMBER, "Maximum audio bytes", default=20971520
             ),

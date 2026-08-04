@@ -10,6 +10,7 @@ from evatar_framework.core.errors import AudioContractError
 def test_settings_nested_paths_and_defaults(tmp_path: Path) -> None:
     settings = Settings(data_dir=tmp_path / "data")
     assert settings.wake_mode == "continuous"
+    assert settings.wake_word == "Hi_Eva"
     assert settings.continuous_idle_timeout_seconds == 60
     assert settings.session_event_topic == "evatar.framework.session.events"
     assert settings.web_dist_dir == Path("examples/browser-voice-client/dist")

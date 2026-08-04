@@ -2,9 +2,10 @@
 
 ## Boundary
 
-EvatarFramework consumes model capabilities; it does not deploy them. External
-systems own model processes, downloads, GPUs, scaling, and health supervision.
-The framework owns provider contracts, encrypted local configuration, LiveKit
+EvatarFramework consumes model capabilities; it does not deploy model services.
+External systems own LLM processes, GPUs, scaling, and health supervision.
+Sherpa-onnx STT and MeloTTS TTS are local exceptions: the Agent Worker loads their
+configured ONNX files on CPU. The framework owns provider contracts, encrypted local configuration, LiveKit
 composition, and diagnostic tools.
 
 ```text
@@ -35,9 +36,11 @@ future Vault, cloud secret manager, or operating-system keyring implementation.
 ## Protocols
 
 Batch ASR and chat completions use OpenAI-compatible HTTP contracts. Realtime Agent ASR uses either
-the legacy versioned framework WebSocket protocol or the official FunASR WebSocket protocol through
-the separately installed plugin package. Speech synthesis uses OpenAI-compatible HTTP or official
-CosyVoice2 FastAPI endpoints through that package.
+the legacy versioned framework WebSocket protocol or the plugin package's in-process
+sherpa-onnx streaming adapter. Speech synthesis uses OpenAI-compatible HTTP or the
+plugin package's in-process sherpa-onnx MeloTTS adapter with the official VITS `.onnx`,
+lexicon, tokens, and rule-FST files. The VITS API is offline, so the adapter emits one
+PCM segment per sentence and never creates a second playback queue.
 Outbound requests use bounded timeouts, disabled redirects, response limits,
 structured errors, and secret-safe logging.
 

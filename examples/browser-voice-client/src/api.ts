@@ -53,6 +53,19 @@ export interface TestResult {
   metadata?: Record<string, unknown>
 }
 
+export type VoiceHealthStatus = 'ready' | 'degraded' | 'unavailable'
+export interface VoiceHealthComponent {
+  status: VoiceHealthStatus
+  latency_ms?: number
+  checked_at: string
+  error_code?: string
+}
+export interface VoiceHealth {
+  status: VoiceHealthStatus
+  checked_at: string
+  components: Record<'livekit' | 'agent_worker' | Capability, VoiceHealthComponent>
+}
+
 async function responseError(response: Response): Promise<Error> {
   let message = `Request failed (${response.status})`
   try {
@@ -90,6 +103,7 @@ export const api = {
   providers: () => request<{ items: Provider[] }>('/api/providers'),
   capabilities: () => request<{ items: CapabilityState[] }>('/api/capabilities'),
   health: () => request<{ status: string; service: string }>('/health'),
+  voiceHealth: () => request<VoiceHealth>('/api/voice/health'),
   createProvider: (input: ProviderInput) => request<Provider>('/api/providers', { method: 'POST', ...json(input) }),
   updateProvider: (id: string, input: ProviderInput) => request<Provider>(`/api/providers/${id}`, { method: 'PUT', ...json(input) }),
   deleteProvider: (id: string) => request<{ deleted: boolean }>(`/api/providers/${id}`, { method: 'DELETE' }),

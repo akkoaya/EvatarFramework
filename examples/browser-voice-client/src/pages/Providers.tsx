@@ -7,6 +7,7 @@ import { Badge, EmptyState, ErrorBox, PageHeader, Panel } from '../components'
 
 const HIDDEN = '[__HIDDEN__]'
 const labels: Record<Capability, string> = { asr: 'ASR', llm: 'LLM', tts: 'TTS' }
+const localTtsAdapter = 'sherpa-melo-tts'
 
 function ProviderDialog({ schemas, provider, initialCapability, onClose }: { schemas: AdapterSchema[]; provider?: Provider; initialCapability: Capability; onClose: () => void }) {
   const client = useQueryClient()
@@ -38,7 +39,7 @@ function ProviderDialog({ schemas, provider, initialCapability, onClose }: { sch
         <label>能力<select value={capability} disabled={Boolean(provider)} onChange={event => setCapability(event.target.value as Capability)}>{Object.entries(labels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
         <label>适配器<select value={adapterId} onChange={event => setAdapterId(event.target.value)}>{compatible.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
         <label className="span-2">显示名称<input name="name" required defaultValue={provider?.name} placeholder="例如：本地推理服务" /></label>
-        <label className="span-2">基础 URL<input name="base_url" type="url" required defaultValue={provider?.base_url} placeholder="https://provider.example/v1" /></label>
+        <label className="span-2">基础 URL<input name="base_url" type={adapterId === localTtsAdapter || adapterId === 'piper' ? 'text' : 'url'} required defaultValue={provider?.base_url || (adapterId === localTtsAdapter ? 'local://sherpa-melo-tts' : adapterId === 'piper' ? 'local://piper' : '')} placeholder={adapterId === localTtsAdapter ? 'local://sherpa-melo-tts' : adapterId === 'piper' ? 'local://piper' : 'https://provider.example/v1'} /></label>
         <label className="span-2">模型 ID<input name="model" required defaultValue={provider?.model} placeholder="服务端公开的模型标识" /></label>
         {schema?.fields.map(field => {
           const existing = field.name === 'base_url' ? provider?.base_url : field.name === 'model' ? provider?.model : provider?.settings[field.name]
@@ -68,7 +69,7 @@ export function Providers() {
   const test = useMutation({ mutationFn: api.testProvider, onSuccess: result => setTestResult(result.ok ? `连接成功，耗时 ${result.latency_ms ?? 0} ms` : result.message || '连接失败'), onError: error => setTestResult(error instanceof Error ? error.message : '连接失败') })
   const visible = providers.data?.items.filter(item => item.capability === current) || []
   return <>
-    <PageHeader title="模型供应商" description="配置远程能力端点；框架不会启动或管理模型进程。" actions={<button className="button primary" onClick={() => setEditing('new')}><Plus />添加供应商</button>} />
+    <PageHeader title="模型供应商" description="配置远程端点或进程内 sherpa-onnx；框架不会启动模型服务。" actions={<button className="button primary" onClick={() => setEditing('new')}><Plus />添加供应商</button>} />
     <div className="tabs" role="tablist">{(['asr', 'llm', 'tts'] as Capability[]).map(capability => <button role="tab" aria-selected={current === capability} key={capability} onClick={() => setParams({ capability })}>{labels[capability]}</button>)}</div>
     {(schemas.error || providers.error) && <ErrorBox error={schemas.error || providers.error} />}
     {testResult && <div className="notice"><Radio />{testResult}<button className="icon-button" onClick={() => setTestResult(undefined)} aria-label="关闭"><X /></button></div>}

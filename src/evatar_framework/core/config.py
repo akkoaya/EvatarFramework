@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -5,11 +6,32 @@ from typing import Literal
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from .events import DEFAULT_SESSION_EVENT_TOPIC
+from .events import DEFAULT_SESSION_CONTROL_TOPIC, DEFAULT_SESSION_EVENT_TOPIC
 
 WakeMode = Literal["disabled", "wake_each_turn", "continuous"]
 WAKE_MODES = frozenset({"disabled", "wake_each_turn", "continuous"})
 SpeakerMode = Literal["registered", "session"]
+
+
+@dataclass(frozen=True, slots=True)
+class TurnHandlingDefaults:
+    """Versioned voice turn defaults shared by runtime and contract tests."""
+
+    min_endpointing_delay: float = 0.3
+    max_endpointing_delay: float = 2.0
+    min_interruption_duration: float = 0.3
+    false_interruption_timeout: float = 1.0
+    endpointing_alpha: float = 0.9
+    preemptive_generation: bool = True
+    preemptive_tts: bool = False
+    allow_interruptions: bool = True
+    resume_false_interruption: bool = True
+    # Local streaming STT has no aligned word timestamps, so VAD is authoritative.
+    turn_detection: str = "vad"
+    min_interruption_words: int = 0
+
+
+DEFAULT_TURN_HANDLING = TurnHandlingDefaults()
 
 
 class Settings(BaseSettings):
@@ -33,6 +55,7 @@ class Settings(BaseSettings):
     livekit_api_secret: str = "local-development-secret-change-me-32"
     livekit_room: str = "evatar-framework-local"
     session_event_topic: str = DEFAULT_SESSION_EVENT_TOPIC
+    session_control_topic: str = DEFAULT_SESSION_CONTROL_TOPIC
     native_control_topic: str = "evatar.framework.audio.control"
 
     native_audio_enabled: bool = False
@@ -51,7 +74,7 @@ class Settings(BaseSettings):
     native_reconnect_max_seconds: float = Field(default=5.0, ge=0.25, le=60)
 
     wake_mode: WakeMode = "continuous"
-    wake_word: str = "hey_jarvis"
+    wake_word: str = "Hi_Eva"
     continuous_idle_timeout_seconds: float = Field(default=60.0, ge=1, le=3600)
     wake_threshold: float = Field(default=0.5, ge=0, le=1)
 

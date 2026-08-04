@@ -14,6 +14,8 @@ is a product-neutral localhost operations tool.
 - Token request: `POST /api/token` with `identity`, `wake_mode`, and an optional
   wake-word model ID; response includes the unique browser `room` and
   `session_event_topic`.
+- The same token response includes `session_control_topic`; clients publish
+  version-1 `interrupt` and `text` commands there for AgentSession controls.
 - Provider forms consume `GET /api/providers/schema` field definitions.
 - Secret edit value `[__HIDDEN__]` means retain the configured value.
 - Supported session display states: idle, connecting, listening, thinking,
@@ -34,6 +36,16 @@ is a product-neutral localhost operations tool.
 - Attach subscribed audio, apply `setSinkId` when available, and detach on
   unsubscribe/disconnect.
 - Decode only version-1 events on the response-provided topic.
+- Consume `/api/voice/health` for provider readiness; local microphone and room
+  state must never be projected as provider readiness.
+- Render `transcript_partial` as replaceable display-only text and append only
+  `transcript_final` entries. Treat retryable `stage_failed` events as visible,
+  recoverable listening state rather than disconnecting the room.
+- The session view may show a local microphone level from the already-published
+  track for diagnostics, but only backend `speech_started`/`speech_ended` events
+  determine whether VAD detected a turn. Chat history renders final user and
+  assistant transcript entries; user and assistant partial text remains
+  replaceable draft content until its corresponding final event.
 - Session diagnostics consume framework `pipeline_metric` events and display
   end-of-utterance, ASR, LLM, TTS, and speech-end-to-playback latency in
   milliseconds. React never inspects LiveKit SDK metric types.
@@ -70,6 +82,8 @@ is a product-neutral localhost operations tool.
   Agent readiness/timeout behavior, remote audio routing fallback, and cleanup.
 - Assert pipeline metric decoding, invalid component rejection, and bounded
   speech-end-to-playback calculations from framework event timestamps.
+- Assert microphone level cleanup and bounded level mapping, VAD event projection,
+  and user/assistant chat message ordering.
 - Assert schema fields, secret masking, empty/error/result states, request
   cancellation, recording cleanup, and object URL revocation.
 - Run typecheck, unit tests, production build, and desktop/mobile browser checks

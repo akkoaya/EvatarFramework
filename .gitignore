@@ -17,6 +17,5 @@ models/runtime-lock.json
 examples/browser-voice-client/node_modules/
 examples/browser-voice-client/dist/
 native/audio_gateway/build*/
-third_party/CosyVoice/
 .trellis/workspace/runtime/
 *.log

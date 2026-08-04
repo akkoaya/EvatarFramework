@@ -6,10 +6,10 @@ import math
 import struct
 import sys
 import time
-import uuid
 import wave
 from array import array
 from collections.abc import AsyncIterator
+from pathlib import Path
 from typing import Any
 
 from ..core.config import Settings
@@ -170,11 +170,11 @@ def create_provider_router(settings: Settings, service: ProviderService | None =
             credentials = providers.secrets.decrypt(provider.id, provider.secret_envelope)
             started = time.perf_counter()
             if provider.capability is Capability.ASR:
-                if provider.adapter_id == "funasr-streaming":
-                    await _funasr_probe(provider, credentials)
+                if provider.adapter_id == "sherpa-onnx-streaming":
+                    await _sherpa_transcribe(provider, bytes(3200))
                     output: dict[str, Any] = {
-                        "protocol": "funasr-websocket",
-                        "mode": provider.settings.get("mode", "2pass"),
+                        "runtime": "sherpa-onnx",
+                        "provider": "cpu",
                     }
                 else:
                     result = await client.transcribe(provider, credentials, _silent_wav())
@@ -185,11 +185,17 @@ def create_provider_router(settings: Settings, service: ProviderService | None =
                 )
                 output = response if isinstance(response, dict) else {}
             else:
-                if provider.adapter_id == "cosyvoice2":
-                    audio = await _cosyvoice_audio(
-                        provider, credentials, "Connection test", settings.provider_max_response_bytes
-                    )
+                if provider.adapter_id == "piper":
+                    audio = await _piper_audio(provider, "Connection test")
                     output = {"content_type": "audio/pcm", "bytes": len(audio)}
+                elif provider.adapter_id == "sherpa-melo-tts":
+                    melo_result = await _sherpa_melo_audio(provider, "Connection test")
+                    output = {
+                        "content_type": "audio/pcm",
+                        "bytes": len(melo_result[0]),
+                        "sample_rate": melo_result[1],
+                        "provider": "cpu",
+                    }
                 else:
                     result_tts = await client.synthesize(provider, credentials, "Connection test")
                     output = {
@@ -218,13 +224,13 @@ def create_provider_router(settings: Settings, service: ProviderService | None =
                 raise ProviderContractError(
                     "invalid_audio", "audio is empty or exceeds the size limit"
                 )
-            if provider.adapter_id == "funasr-streaming":
+            if provider.adapter_id == "sherpa-onnx-streaming":
                 started = time.perf_counter()
-                pcm = _funasr_pcm_from_upload(
+                pcm = _pcm_from_upload(
                     payload,
                     sample_rate=int(provider.settings.get("sample_rate", 16000)),
                 )
-                transcript = await _funasr_transcribe(provider, credentials, pcm)
+                transcript = await _sherpa_transcribe(provider, pcm)
                 total_ms = (time.perf_counter() - started) * 1000
             else:
                 result = await client.transcribe(
@@ -278,13 +284,19 @@ def create_provider_router(settings: Settings, service: ProviderService | None =
     async def test_tts(request: TTSTestRequest) -> Any:
         try:
             provider, credentials = _resolve(providers, request.provider_id, Capability.TTS)
-            if provider.adapter_id == "cosyvoice2":
+            if provider.adapter_id == "piper":
                 started = time.perf_counter()
-                audio = await _cosyvoice_audio(
-                    provider, credentials, request.text, settings.provider_max_response_bytes
-                )
+                pcm = await _piper_audio(provider, request.text)
+                sample_rate = _piper_sample_rate(provider)
+                audio = _pcm_wav(pcm, sample_rate=sample_rate)
                 total_ms = (time.perf_counter() - started) * 1000
-                content_type = "audio/pcm"
+                content_type = "audio/wav"
+            elif provider.adapter_id == "sherpa-melo-tts":
+                started = time.perf_counter()
+                pcm, sample_rate = await _sherpa_melo_audio(provider, request.text)
+                audio = _pcm_wav(pcm, sample_rate=sample_rate)
+                total_ms = (time.perf_counter() - started) * 1000
+                content_type = "audio/wav"
             else:
                 result = await client.synthesize(provider, credentials, request.text)
                 audio = result.audio
@@ -296,6 +308,11 @@ def create_provider_router(settings: Settings, service: ProviderService | None =
                 headers={
                     "X-Evatar-Total-Ms": f"{total_ms:.2f}",
                     "X-Evatar-Audio-Bytes": str(len(audio)),
+                    **(
+                        {"X-Audio-Sample-Rate": str(sample_rate)}
+                        if provider.adapter_id in {"piper", "sherpa-melo-tts"}
+                        else {}
+                    ),
                 },
             )
         except ProviderContractError as exc:
@@ -353,195 +370,192 @@ def _error_payload(exc: ProviderRequestError) -> dict[str, Any]:
     }
 
 
-async def _cosyvoice_audio(
-    provider: Any, credentials: dict[str, str], text: str, max_audio_bytes: int
-) -> bytes:
+async def _sherpa_melo_audio(provider: Any, text: str) -> tuple[bytes, int]:
     try:
         plugins = importlib.import_module("evatar_framework_plugins")
     except ModuleNotFoundError as exc:
         if exc.name != "evatar_framework_plugins":
             raise ProviderContractError(
                 "dependency_unavailable",
-                "a CosyVoice2 adapter dependency is unavailable; reinstall "
+                "a sherpa-onnx MeloTTS adapter dependency is unavailable; reinstall "
                 "EvatarFramework-plugins",
             ) from exc
         raise ProviderContractError(
             "dependency_unavailable",
-            "CosyVoice2 diagnostics require: pip install -e EvatarFramework-plugins",
+            "MeloTTS diagnostics require: pip install -e EvatarFramework-plugins",
         ) from exc
     except ImportError as exc:
         raise ProviderContractError(
             "dependency_unavailable",
-            "CosyVoice2 adapters could not be imported; reinstall EvatarFramework-plugins",
+            "MeloTTS adapters could not be imported; reinstall EvatarFramework-plugins",
         ) from exc
-    from livekit.agents import APIConnectionError, APIStatusError, APITimeoutError
+    from livekit.agents import APIConnectionError
 
     try:
-        result = await plugins.synthesize_cosyvoice2(
+        settings = provider.settings
+        result = await asyncio.to_thread(
+            plugins.synthesize_sherpa_melo,
             text=text,
-            base_url=provider.base_url,
+            model_path=str(settings.get("model_path", "")),
+            lexicon_path=str(settings.get("lexicon_path", "")),
+            tokens_path=str(settings.get("tokens_path", "")),
+            date_fst=str(settings.get("date_fst", "")),
+            number_fst=str(settings.get("number_fst", "")),
+            phone_fst=str(settings.get("phone_fst", "")),
             model=provider.model,
-            mode=str(provider.settings.get("mode", "sft")),
-            speaker_id=str(provider.settings.get("speaker_id", "")),
-            prompt_text=str(provider.settings.get("prompt_text", "")),
-            prompt_audio_url=str(provider.settings.get("prompt_audio_url", "")),
-            instruct_text=str(provider.settings.get("instruct_text", "")),
-            sample_rate=int(provider.settings.get("sample_rate", 22050)),
-            api_key=credentials.get("api_key"),
-            timeout=float(provider.settings.get("timeout_seconds", 15)),
-            max_prompt_bytes=int(provider.settings.get("max_prompt_bytes", 10485760)),
-            max_audio_bytes=max_audio_bytes,
+            num_threads=int(settings.get("num_threads", 2)),
+            sid=int(settings.get("sid", 0)),
+            speed=float(settings.get("speed", 1.0)),
+            noise_scale=float(settings.get("noise_scale", 0.667)),
+            noise_scale_w=float(settings.get("noise_scale_w", 0.8)),
+            max_chunk_chars=int(settings.get("max_chunk_chars", 32)),
+            max_audio_bytes=int(settings.get("max_audio_bytes", 20971520)),
+        )
+        audio = getattr(result, "audio", None)
+        sample_rate = getattr(result, "sample_rate", None)
+        if not isinstance(audio, bytes) or not isinstance(sample_rate, int) or sample_rate <= 0:
+            raise TypeError("MeloTTS diagnostic returned invalid audio")
+        return audio, sample_rate
+    except ProviderContractError:
+        raise
+    except APIConnectionError as exc:
+        raise ProviderRequestError(
+            ProviderError("synthesis_failed", "MeloTTS synthesis failed", retryable=False)
+        ) from exc
+    except Exception as exc:
+        raise ProviderRequestError(
+            ProviderError("synthesis_failed", "MeloTTS synthesis failed")
+        ) from exc
+
+
+async def _piper_audio(provider: Any, text: str) -> bytes:
+    try:
+        plugins = importlib.import_module("evatar_framework_plugins")
+    except ModuleNotFoundError as exc:
+        if exc.name != "evatar_framework_plugins":
+            raise ProviderContractError(
+                "dependency_unavailable",
+                "a Piper adapter dependency is unavailable; reinstall "
+                "EvatarFramework-plugins",
+            ) from exc
+        raise ProviderContractError(
+            "dependency_unavailable",
+            "Piper diagnostics require: pip install -e EvatarFramework-plugins",
+        ) from exc
+    except ImportError as exc:
+        raise ProviderContractError(
+            "dependency_unavailable",
+            "Piper adapters could not be imported; reinstall EvatarFramework-plugins",
+        ) from exc
+    from livekit.agents import APIConnectionError
+
+    try:
+        speaker_id = provider.settings.get("speaker_id")
+        result = await asyncio.to_thread(
+            plugins.synthesize_piper,
+            text=text,
+            model_path=str(provider.settings.get("model_path", "")),
+            config_path=(
+                str(provider.settings["config_path"])
+                if provider.settings.get("config_path")
+                else None
+            ),
+            model=provider.model,
+            speed=float(provider.settings.get("speed", 1.0)),
+            volume=float(provider.settings.get("volume", 1.0)),
+            noise_scale=float(provider.settings.get("noise_scale", 0.667)),
+            noise_w=float(provider.settings.get("noise_w", 0.8)),
+            speaker_id=int(str(speaker_id)) if speaker_id not in {None, ""} else None,
+            max_audio_bytes=int(provider.settings.get("max_audio_bytes", 20971520)),
         )
         if not isinstance(result, bytes):
-            raise TypeError("CosyVoice2 diagnostic returned invalid audio")
+            raise TypeError("Piper diagnostic returned invalid audio")
         return result
     except ProviderContractError:
         raise
-    except APITimeoutError as exc:
-        raise ProviderRequestError(
-            ProviderError("timeout", "CosyVoice2 request timed out", retryable=True)
-        ) from exc
-    except APIStatusError as exc:
-        raise ProviderRequestError(
-            ProviderError(
-                "provider_error",
-                f"CosyVoice2 returned HTTP {exc.status_code}",
-                retryable=exc.retryable,
-                status_code=exc.status_code,
-            )
-        ) from exc
     except APIConnectionError as exc:
         raise ProviderRequestError(
             ProviderError(
-                "connection_failed", "CosyVoice2 connection failed", retryable=exc.retryable
+                "synthesis_failed", "Piper synthesis failed", retryable=False
             )
         ) from exc
     except Exception as exc:
         raise ProviderRequestError(
-            ProviderError("malformed_response", "CosyVoice2 returned an invalid response")
+            ProviderError("synthesis_failed", "Piper synthesis failed")
         ) from exc
 
 
-async def _funasr_probe(
-    provider: Any, credentials: dict[str, str], *, connect: Any | None = None
-) -> None:
-    sample_rate = int(provider.settings.get("sample_rate", 16000))
-    await _funasr_transcribe(
-        provider, credentials, bytes(sample_rate // 10 * 2), connect=connect
-    )
-
-
-async def _funasr_transcribe(
-    provider: Any,
-    credentials: dict[str, str],
-    pcm: bytes,
-    *,
-    connect: Any | None = None,
-) -> str:
-    settings = provider.settings
-    timeout = float(settings.get("timeout_seconds", 15))
-    sample_rate = int(settings.get("sample_rate", 16000))
-    chunk_size = [
-        int(part.strip())
-        for part in str(settings.get("chunk_size", "5,10,5")).split(",")
-    ]
-    start_message: dict[str, Any] = {
-        "mode": str(settings.get("mode", "2pass")),
-        "wav_name": uuid.uuid4().hex,
-        "wav_format": "pcm",
-        "is_speaking": True,
-        "audio_fs": sample_rate,
-        "chunk_size": chunk_size,
-        "encoder_chunk_look_back": int(settings.get("encoder_chunk_look_back", 4)),
-        "decoder_chunk_look_back": int(settings.get("decoder_chunk_look_back", 1)),
-        "hotwords": str(settings.get("hotwords", "")),
-        "itn": str(settings.get("use_itn", "true")) == "true",
-    }
-    language = str(settings.get("language", ""))
-    if language:
-        start_message["language"] = language
-    headers = (
-        {"Authorization": f"Bearer {credentials['api_key']}"}
-        if credentials.get("api_key")
-        else None
+def _piper_sample_rate(provider: Any) -> int:
+    """Read the Piper voice rate so diagnostic PCM can be wrapped as WAV."""
+    model_path = Path(str(provider.settings.get("model_path", ""))).expanduser()
+    config_value = provider.settings.get("config_path")
+    config_path = (
+        Path(str(config_value)).expanduser()
+        if config_value
+        else Path(f"{model_path}.json")
     )
     try:
-        subprotocols: list[Any]
-        if connect is None:
-            from websockets.asyncio.client import connect as websocket_connect
-            from websockets.typing import Subprotocol
+        config = json.loads(config_path.read_text(encoding="utf-8"))
+        sample_rate = int(config["audio"]["sample_rate"])
+    except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError) as exc:
+        raise ProviderRequestError(
+            ProviderError(
+                "invalid_voice_config",
+                "Piper voice config has no valid sample rate",
+                retryable=False,
+            )
+        ) from exc
+    if sample_rate <= 0:
+        raise ProviderRequestError(
+            ProviderError(
+                "invalid_voice_config",
+                "Piper voice config has no valid sample rate",
+                retryable=False,
+            )
+        )
+    return sample_rate
 
-            connect = websocket_connect
-            subprotocols = [Subprotocol("binary")]
-        else:
-            subprotocols = ["binary"]
-        async with connect(
-            str(settings["websocket_url"]),
-            subprotocols=subprotocols,
-            additional_headers=headers,
-            open_timeout=timeout,
-            max_size=1_048_576,
-        ) as websocket:
-            await websocket.send(json.dumps(start_message))
-            chunk_bytes = sample_rate // 10 * 2
-            for offset in range(0, len(pcm), chunk_bytes):
-                await websocket.send(pcm[offset : offset + chunk_bytes])
-            await websocket.send(json.dumps({"is_speaking": False, "is_end": True}))
-            while True:
-                raw = await asyncio.wait_for(websocket.recv(), timeout=timeout)
-                if not isinstance(raw, str):
-                    raise ProviderRequestError(
-                        ProviderError(
-                            "malformed_response", "FunASR returned a non-JSON probe response"
-                        )
-                    )
-                try:
-                    payload = json.loads(raw)
-                except json.JSONDecodeError as exc:
-                    raise ProviderRequestError(
-                        ProviderError("malformed_response", "FunASR returned malformed JSON")
-                    ) from exc
-                if not isinstance(payload, dict):
-                    raise ProviderRequestError(
-                        ProviderError("malformed_response", "FunASR returned invalid probe data")
-                    )
-                if payload.get("error"):
-                    raise ProviderRequestError(
-                        ProviderError("provider_error", "FunASR rejected the probe")
-                    )
-                mode = payload.get("mode")
-                is_terminal = (
-                    payload.get("is_end") is True
-                    or mode in {
-                        "offline",
-                        "2pass-offline",
-                    }
-                    or (mode == "online" and payload.get("is_final") is True)
-                )
-                if is_terminal:
-                    text = payload.get("text", "")
-                    if not isinstance(text, str):
-                        raise ProviderRequestError(
-                            ProviderError(
-                                "malformed_response", "FunASR returned invalid transcript data"
-                            )
-                        )
-                    return text
+
+def _pcm_wav(pcm: bytes, *, sample_rate: int) -> bytes:
+    output = io.BytesIO()
+    with wave.open(output, "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(sample_rate)
+        wav.writeframes(pcm)
+    return output.getvalue()
+
+
+async def _sherpa_transcribe(provider: Any, pcm: bytes) -> str:
+    settings = provider.settings
+    try:
+        plugins = importlib.import_module("evatar_framework_plugins")
+        result = await asyncio.to_thread(
+            plugins.transcribe_sherpa,
+            pcm=pcm,
+            tokens_path=str(settings.get("tokens_path", "")),
+            encoder_path=str(settings.get("encoder_path", "")),
+            decoder_path=str(settings.get("decoder_path", "")),
+            joiner_path=str(settings.get("joiner_path", "")),
+            sample_rate=int(settings.get("sample_rate", 16000)),
+            model_type=str(settings.get("model_type", "zipformer")),
+            num_threads=int(settings.get("num_threads", 2)),
+            min_rms=float(settings.get("min_rms", 0.01)),
+            min_speech_duration=float(settings.get("min_speech_duration", 0.1)),
+            pre_roll_duration=float(settings.get("pre_roll_duration", 0.2)),
+        )
+        if not isinstance(result, str):
+            raise TypeError("Sherpa diagnostic returned an invalid transcript")
+        return result
     except asyncio.CancelledError:
         raise
-    except ProviderRequestError:
-        raise
-    except TimeoutError as exc:
-        raise ProviderRequestError(
-            ProviderError("timeout", "FunASR WebSocket probe timed out", retryable=True)
-        ) from exc
     except Exception as exc:
         raise ProviderRequestError(
-            ProviderError("connection_failed", "FunASR WebSocket probe failed", retryable=True)
+            ProviderError("recognition_failed", "Sherpa recognition failed", retryable=False)
         ) from exc
 
 
-def _funasr_pcm_from_upload(payload: bytes, *, sample_rate: int) -> bytes:
+def _pcm_from_upload(payload: bytes, *, sample_rate: int) -> bytes:
     try:
         with wave.open(io.BytesIO(payload), "rb") as source:
             channels = source.getnchannels()
@@ -554,17 +568,17 @@ def _funasr_pcm_from_upload(payload: bytes, *, sample_rate: int) -> bytes:
             channels, source_rate, pcm = _read_float32_wav(payload)
         except (ValueError, struct.error) as exc:
             raise ProviderContractError(
-                "invalid_audio", "FunASR testing requires a valid PCM WAV file"
+                "invalid_audio", "ASR testing requires a valid PCM WAV file"
             ) from exc
         sample_width = 2
         compression = "NONE"
     except EOFError as exc:
         raise ProviderContractError(
-            "invalid_audio", "FunASR testing requires a valid PCM WAV file"
+            "invalid_audio", "ASR testing requires a valid PCM WAV file"
         ) from exc
     if compression != "NONE" or sample_width != 2 or channels < 1:
         raise ProviderContractError(
-            "invalid_audio", "FunASR testing requires uncompressed 16-bit PCM WAV audio"
+            "invalid_audio", "ASR testing requires uncompressed 16-bit PCM WAV audio"
         )
     if not pcm:
         raise ProviderContractError("invalid_audio", "WAV audio contains no samples")

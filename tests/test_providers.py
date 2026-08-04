@@ -157,41 +157,70 @@ def test_adapter_url_and_settings_validation(tmp_path: Path) -> None:
 
 def test_vendor_adapter_settings_are_validated_before_persistence(tmp_path: Path) -> None:
     service = _service(tmp_path)
-    funasr = replace(
+    sherpa = replace(
         _write(Capability.ASR),
-        adapter_id="funasr-streaming",
-        settings={"websocket_url": "ws://127.0.0.1:10095", "chunk_size": "5,10,5"},
+        adapter_id="sherpa-onnx-streaming",
+        base_url="local://sherpa-onnx",
+        settings={
+            "tokens_path": "models/tokens.txt",
+            "encoder_path": "models/encoder.onnx",
+            "decoder_path": "models/decoder.onnx",
+            "joiner_path": "models/joiner.onnx",
+        },
+        credentials={},
     )
-    created = service.create(funasr)
-    assert created.settings["mode"] == "2pass"
-    with pytest.raises(ProviderContractError, match="three positive integers"):
-        service.create(replace(funasr, settings={**funasr.settings, "chunk_size": "5,0,x"}))
+    created = service.create(sherpa)
+    assert created.settings["num_threads"] == 2
+    with pytest.raises(ProviderContractError, match="encoder_path"):
+        service.create(replace(sherpa, settings={"tokens_path": "models/tokens.txt"}))
 
-    cosyvoice = replace(
+    piper = replace(
         _write(Capability.TTS),
-        adapter_id="cosyvoice2",
-        settings={"mode": "zero_shot", "prompt_text": "hello"},
+        adapter_id="piper",
+        base_url="local://piper",
+        settings={},
+        credentials={},
     )
-    with pytest.raises(ProviderContractError, match="prompt_audio_url"):
-        service.create(cosyvoice)
-    with pytest.raises(ProviderContractError, match="prompt_audio_url"):
-        service.create(
-            replace(
-                cosyvoice,
-                settings={"mode": "zero_shot", "prompt_text": "hello", "prompt_audio_url": " "},
-            )
-        )
+    with pytest.raises(ProviderContractError, match="model_path"):
+        service.create(piper)
+    with pytest.raises(ProviderContractError, match="non-negative integer"):
+        service.create(replace(piper, settings={"model_path": "voice.onnx", "speaker_id": "x"}))
     valid = service.create(
         replace(
-            cosyvoice,
+            piper,
             settings={
-                "mode": "zero_shot",
-                "prompt_text": "hello",
-                "prompt_audio_url": "http://127.0.0.1/prompt.wav",
+                "model_path": "models/zh_CN-huayan-medium.onnx",
+                "speaker_id": "0",
             },
         )
     )
-    assert valid.settings["sample_rate"] == 22050
+    assert valid.settings["speed"] == 1.0
+    assert valid.settings["speaker_id"] == "0"
+
+    melo = replace(
+        _write(Capability.TTS),
+        adapter_id="sherpa-melo-tts",
+        base_url="local://sherpa-melo-tts",
+        settings={},
+        credentials={},
+    )
+    with pytest.raises(ProviderContractError, match="model_path"):
+        service.create(melo)
+    melo_valid = service.create(
+        replace(
+            melo,
+            settings={
+                "model_path": "models/melo/model.onnx",
+                "lexicon_path": "models/melo/lexicon.txt",
+                "tokens_path": "models/melo/tokens.txt",
+                "date_fst": "models/melo/date.fst",
+                "number_fst": "models/melo/number.fst",
+                "phone_fst": "models/melo/phone.fst",
+            },
+        )
+    )
+    assert melo_valid.settings["sid"] == 0
+    assert melo_valid.settings["num_threads"] == 2
 
 
 @pytest.mark.asyncio

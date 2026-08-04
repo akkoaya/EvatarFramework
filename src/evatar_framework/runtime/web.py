@@ -8,7 +8,8 @@ from ..core.config import Settings, WakeMode
 from ..integrations.livekit.tokens import create_room_token
 from ..providers.memory.store import MemoryStore, UserProfile
 from ..providers.speaker.store import RegistrationSession, SpeakerStore
-from .provider_api import create_provider_router
+from .provider_api import create_provider_router, create_provider_service
+from .voice_health import collect_voice_health
 
 
 def create_app(settings: Settings | None = None):
@@ -18,6 +19,7 @@ def create_app(settings: Settings | None = None):
         from fastapi.responses import FileResponse
         from fastapi.staticfiles import StaticFiles
         from pydantic import BaseModel, Field
+        from starlette.middleware.cors import CORSMiddleware
     except ImportError as exc:
         raise RuntimeError("fastapi is required for the localhost web API") from exc
 
@@ -28,7 +30,20 @@ def create_app(settings: Settings | None = None):
     registrations: dict[str, RegistrationSession] = {}
     registration_lock = Lock()
     app = FastAPI(title="EvatarFramework Reference API", version="0.1.0")
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=[
+            "http://127.0.0.1:3000",
+            "http://localhost:3000",
+            "http://127.0.0.1:3001",
+            "http://localhost:3001",
+        ],
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+        allow_headers=["*"] ,
+    )
     app.include_router(create_provider_router(config))
+    provider_service = create_provider_service(config)
 
     class ProfileRequest(BaseModel):
         user_id: str = Field(min_length=1, max_length=128)
@@ -60,9 +75,19 @@ def create_app(settings: Settings | None = None):
     def health() -> dict[str, str]:
         return {"status": "ok", "service": "evatar-framework"}
 
+    @app.get("/api/voice/health")
+    async def voice_health() -> dict[str, object]:
+        return await collect_voice_health(config, provider_service)
+
     @app.get("/api/config")
     def public_config() -> dict[str, object]:
-        return {"wake_mode": config.wake_mode, "wake_word": config.wake_word, "memory_enabled": config.memory_enabled}
+        return {
+            "wake_mode": config.wake_mode,
+            "wake_word": config.wake_word,
+            "session_event_topic": config.session_event_topic,
+            "session_control_topic": config.session_control_topic,
+            "memory_enabled": config.memory_enabled,
+        }
 
     @app.post("/api/token")
     def create_token(request: TokenRequest) -> dict[str, str]:
@@ -87,6 +112,7 @@ def create_app(settings: Settings | None = None):
             "url": config.livekit_public_url,
             "room": room,
             "session_event_topic": config.session_event_topic,
+            "session_control_topic": config.session_control_topic,
         }
 
     @app.put("/api/users")

@@ -3,6 +3,7 @@ from __future__ import annotations
 import uuid
 from dataclasses import replace
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from .contracts import (
@@ -159,7 +160,16 @@ class ProviderService:
             raise ProviderContractError(
                 "invalid_model", "provider model must contain 1 to 256 characters"
             )
-        base_url = validate_endpoint(write.base_url)
+        local_urls = {
+            "piper": "local://piper",
+            "sherpa-melo-tts": "local://sherpa-melo-tts",
+            "sherpa-onnx-streaming": "local://sherpa-onnx",
+        }
+        base_url = (
+            _validate_local_url(write.base_url, expected=local_urls[adapter.id])
+            if adapter.id in local_urls
+            else validate_endpoint(write.base_url)
+        )
         settings = dict(write.settings)
         allowed = {
             field.name: field for field in adapter.fields if field.kind is not FieldKind.SECRET
@@ -182,9 +192,16 @@ class ProviderService:
                 raise ProviderContractError("invalid_settings", f"invalid {field.name} option")
             if field.kind is FieldKind.NUMBER and field.name in settings:
                 value = settings[field.name]
-                if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
+                allow_zero = adapter.id == "sherpa-melo-tts" and field.name == "sid"
+                invalid_number = (
+                    value < 0 if allow_zero else value <= 0
+                ) if isinstance(value, (int, float)) else True
+                if isinstance(value, bool) or not isinstance(value, (int, float)) or invalid_number:
                     raise ProviderContractError(
-                        "invalid_settings", f"{field.name} must be a positive number"
+                        "invalid_settings",
+                        f"{field.name} must be a non-negative number"
+                        if allow_zero
+                        else f"{field.name} must be a positive number",
                     )
         secret_fields = {field.name for field in adapter.fields if field.kind is FieldKind.SECRET}
         unknown_secrets = write.credentials.keys() - secret_fields
@@ -199,39 +216,68 @@ class ProviderService:
 
     @staticmethod
     def _validate_adapter_settings(adapter_id: str, settings: dict[str, Any]) -> None:
-        if adapter_id == "funasr-streaming":
-            chunk_size = settings.get("chunk_size")
-            if not isinstance(chunk_size, str):
-                raise ProviderContractError("invalid_settings", "chunk_size must be comma-separated")
+        if adapter_id == "sherpa-onnx-streaming":
+            for name in ("tokens_path", "encoder_path", "decoder_path", "joiner_path"):
+                value = settings.get(name)
+                if not isinstance(value, str) or not value.strip():
+                    raise ProviderContractError("invalid_settings", f"{name} is required")
+                settings[name] = str(Path(value).expanduser())
+            return
+        if adapter_id == "sherpa-melo-tts":
+            for name in (
+                "model_path",
+                "lexicon_path",
+                "tokens_path",
+                "date_fst",
+                "number_fst",
+                "phone_fst",
+            ):
+                value = settings.get(name)
+                if not isinstance(value, str) or not value.strip():
+                    raise ProviderContractError("invalid_settings", f"{name} is required")
+                settings[name] = str(Path(value).expanduser())
+            sid = settings.get("sid", 0)
+            if isinstance(sid, bool):
+                raise ProviderContractError("invalid_settings", "sid must be a non-negative integer")
             try:
-                chunks = tuple(int(part.strip()) for part in chunk_size.split(","))
+                parsed_sid = int(str(sid))
             except ValueError as exc:
                 raise ProviderContractError(
-                    "invalid_settings", "chunk_size must contain three positive integers"
+                    "invalid_settings", "sid must be a non-negative integer"
                 ) from exc
-            if len(chunks) != 3 or any(value <= 0 for value in chunks):
+            if parsed_sid < 0:
                 raise ProviderContractError(
-                    "invalid_settings", "chunk_size must contain three positive integers"
+                    "invalid_settings", "sid must be a non-negative integer"
                 )
-        if adapter_id != "cosyvoice2":
+            settings["sid"] = parsed_sid
             return
-        mode = settings.get("mode", "sft")
-        requirements = {
-            "sft": ("speaker_id",),
-            "zero_shot": ("prompt_text", "prompt_audio_url"),
-            "cross_lingual": ("prompt_audio_url",),
-            "instruct": ("speaker_id", "instruct_text"),
-            "instruct2": ("prompt_audio_url", "instruct_text"),
-        }
-        missing = [
-            name
-            for name in requirements[str(mode)]
-            if not isinstance(settings.get(name), str) or not settings[name].strip()
-        ]
-        if missing:
-            raise ProviderContractError(
-                "invalid_settings", f"{', '.join(missing)} required for {mode}"
-            )
-        prompt_url = settings.get("prompt_audio_url")
-        if prompt_url:
-            settings["prompt_audio_url"] = validate_endpoint(str(prompt_url))
+        if adapter_id != "piper":
+            return
+        model_path = settings.get("model_path")
+        if not isinstance(model_path, str) or not model_path.strip():
+            raise ProviderContractError("invalid_settings", "model_path is required")
+        settings["model_path"] = str(Path(model_path).expanduser())
+        config_path = settings.get("config_path")
+        if config_path:
+            settings["config_path"] = str(Path(str(config_path)).expanduser())
+        speaker_id = settings.get("speaker_id")
+        if speaker_id not in {None, ""}:
+            try:
+                parsed_speaker_id = int(str(speaker_id))
+            except ValueError as exc:
+                raise ProviderContractError(
+                    "invalid_settings", "speaker_id must be a non-negative integer"
+                ) from exc
+            if parsed_speaker_id < 0:
+                raise ProviderContractError(
+                    "invalid_settings", "speaker_id must be a non-negative integer"
+                )
+            settings["speaker_id"] = str(parsed_speaker_id)
+
+
+def _validate_local_url(value: str, *, expected: str) -> str:
+    if value.strip().rstrip("/") != expected:
+        raise ProviderContractError(
+            "invalid_endpoint", f"local provider base URL must be {expected}"
+        )
+    return expected

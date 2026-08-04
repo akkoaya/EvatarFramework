@@ -21,6 +21,18 @@ def test_web_health_token_and_registration(tmp_path: Path) -> None:
     )
     with TestClient(create_app(settings)) as client:
         assert client.get("/health").json()["status"] == "ok"
+        voice_health = client.get("/api/voice/health")
+        assert voice_health.status_code == 200
+        health_body = voice_health.json()
+        assert set(health_body["components"]) == {
+            "livekit",
+            "agent_worker",
+            "asr",
+            "llm",
+            "tts",
+        }
+        assert health_body["status"] in {"ready", "degraded", "unavailable"}
+        assert all("latency_ms" in item for item in health_body["components"].values())
         token = client.post(
             "/api/token",
             json={
@@ -33,6 +45,7 @@ def test_web_health_token_and_registration(tmp_path: Path) -> None:
         first_room = token.json()["room"]
         assert first_room.startswith(f"{settings.livekit_room}-")
         assert token.json()["session_event_topic"] == "consumer.session.events"
+        assert token.json()["session_control_topic"] == settings.session_control_topic
         encoded_payload = token.json()["token"].split(".")[1]
         encoded_payload += "=" * (-len(encoded_payload) % 4)
         claims = json.loads(base64.urlsafe_b64decode(encoded_payload))

@@ -10,5 +10,6 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
 COPY pyproject.toml ./
 COPY src/ ./src/
-RUN python -m pip install --no-cache-dir ".[runtime]"
+COPY --from=plugins . /tmp/evatar-framework-plugins/
+RUN python -m pip install --no-cache-dir ".[runtime]" /tmp/evatar-framework-plugins
 COPY --from=web-build /build/examples/browser-voice-client/dist ./examples/browser-voice-client/dist

@@ -11,8 +11,10 @@ from .errors import EventContractError
 
 UserState = Literal["speaking", "listening", "away"]
 AgentState = Literal["initializing", "idle", "listening", "thinking", "speaking"]
+TranscriptRole = Literal["user", "assistant"]
 SESSION_EVENT_SCHEMA_VERSION: Final = 1
 DEFAULT_SESSION_EVENT_TOPIC: Final = "evatar.framework.session.events"
+DEFAULT_SESSION_CONTROL_TOPIC: Final = "evatar.framework.session.control"
 
 
 class EventKind(StrEnum):
@@ -107,30 +109,124 @@ class AgentSessionEventProjector:
         new_state: UserState,
         *,
         agent_speaking: bool,
+        correlation_id: str | None = None,
     ) -> tuple[SessionEvent, ...]:
-        events = [self._event(EventKind.SESSION, "user_state_changed", old_state=old_state, new_state=new_state)]
+        events = [
+            self._event(
+                EventKind.SESSION,
+                "user_state_changed",
+                old_state=old_state,
+                new_state=new_state,
+                correlation_id=correlation_id,
+            )
+        ]
         if new_state == "speaking":
-            events.append(self._event(EventKind.VAD, "speech_started"))
+            events.append(self._event(EventKind.VAD, "speech_started", correlation_id=correlation_id))
             if agent_speaking:
-                events.append(self._event(EventKind.INTERRUPTION, "barge_in"))
+                events.append(self._event(EventKind.INTERRUPTION, "barge_in", correlation_id=correlation_id))
         elif old_state == "speaking":
-            events.append(self._event(EventKind.VAD, "speech_ended"))
+            events.append(self._event(EventKind.VAD, "speech_ended", correlation_id=correlation_id))
         if new_state == "away":
-            events.append(self._event(EventKind.SESSION, "idle_timeout"))
+            events.append(self._event(EventKind.SESSION, "idle_timeout", correlation_id=correlation_id))
         return tuple(events)
 
     def agent_state_changed(
-        self, old_state: AgentState, new_state: AgentState
+        self,
+        old_state: AgentState,
+        new_state: AgentState,
+        *,
+        correlation_id: str | None = None,
     ) -> tuple[SessionEvent, ...]:
-        events = [self._event(EventKind.SESSION, "agent_state_changed", old_state=old_state, new_state=new_state)]
+        events = [
+            self._event(
+                EventKind.SESSION,
+                "agent_state_changed",
+                old_state=old_state,
+                new_state=new_state,
+                correlation_id=correlation_id,
+            )
+        ]
         if new_state == "speaking":
-            events.append(self._event(EventKind.TTS, "playback_started"))
+            events.append(
+                self._event(
+                    EventKind.TTS, "playback_started", correlation_id=correlation_id
+                )
+            )
         elif old_state == "speaking":
-            events.append(self._event(EventKind.TTS, "playback_stopped"))
+            events.append(
+                self._event(
+                    EventKind.TTS, "playback_stopped", correlation_id=correlation_id
+                )
+            )
         return tuple(events)
 
-    def speech_created(self, *, source: str, user_initiated: bool) -> SessionEvent:
-        return self._event(EventKind.TTS, "speech_created", source=source, user_initiated=user_initiated)
+    def speech_created(
+        self,
+        *,
+        source: str,
+        user_initiated: bool,
+        correlation_id: str | None = None,
+    ) -> SessionEvent:
+        return self._event(
+            EventKind.TTS,
+            "speech_created",
+            source=source,
+            user_initiated=user_initiated,
+            correlation_id=correlation_id,
+        )
+
+    def transcript_partial(
+        self,
+        text: str,
+        *,
+        correlation_id: str | None = None,
+        language: str | None = None,
+        role: TranscriptRole = "user",
+    ) -> SessionEvent:
+        return self._event(
+            EventKind.TRANSCRIPT,
+            "transcript_partial",
+            text=text,
+            correlation_id=correlation_id,
+            language=language,
+            role=role,
+        )
+
+    def transcript_final(
+        self,
+        text: str,
+        *,
+        correlation_id: str | None = None,
+        language: str | None = None,
+        role: TranscriptRole = "user",
+    ) -> SessionEvent:
+        return self._event(
+            EventKind.TRANSCRIPT,
+            "transcript_final",
+            text=text,
+            correlation_id=correlation_id,
+            language=language,
+            role=role,
+        )
+
+    def stage_failed(
+        self,
+        *,
+        stage: str,
+        error_code: str,
+        retryable: bool,
+        correlation_id: str | None = None,
+        message: str | None = None,
+    ) -> SessionEvent:
+        return self._event(
+            EventKind.ERROR,
+            "stage_failed",
+            stage=stage,
+            error_code=error_code,
+            retryable=retryable,
+            correlation_id=correlation_id,
+            message=message,
+        )
 
     def pipeline_metric(
         self,
@@ -164,8 +260,10 @@ class AgentSessionEventProjector:
         )
         return self._event(EventKind.METRIC, "pipeline_metric", **values)
 
-    def closed(self, *, reason: str, error: str | None = None) -> SessionEvent:
-        return self._event(EventKind.SESSION, "closed", reason=reason, error=error)
+    def closed(
+        self, *, reason: str, error: str | None = None, outcome: str | None = None
+    ) -> SessionEvent:
+        return self._event(EventKind.SESSION, "closed", reason=reason, error=error, outcome=outcome)
 
     def error(self, *, source: str, error: str, recoverable: bool) -> SessionEvent:
         return self._event(

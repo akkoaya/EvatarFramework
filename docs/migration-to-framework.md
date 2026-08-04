@@ -1,8 +1,6 @@
 # Migration To Remote Providers
 
-This pre-release change removes model deployment from EvatarFramework. Local
-Paraformer and CosyVoice workers, model preparation/locking, model-specific
-Dockerfiles, and the bundled vLLM service are no longer supported.
+This pre-release change removes model-service deployment from EvatarFramework.
 
 ## Required Changes
 
@@ -13,15 +11,15 @@ Dockerfiles, and the bundled vLLM service are no longer supported.
    model IDs, and credentials.
 5. Test the connections and select one enabled default per capability.
 
-When using the official FunASR WebSocket or CosyVoice2 FastAPI protocols, install the sibling
-adapter package separately:
+When using local sherpa-onnx STT or MeloTTS ONNX, install the sibling adapter package:
 
 ```powershell
 python -m pip install -e D:\Project\MyProject\EvatarFramework-plugins
 ```
 
-This package contains protocol adapters only. The FunASR and CosyVoice2 services still run in their
-own environments and are configured by URL in the EvatarFramework console.
+Sherpa-onnx STT and MeloTTS are not services: they load configured model files in the
+Agent Worker and run ONNX inference on CPU. Do not install the full PyTorch MeloTTS
+package for this path.
 
 Old environment variables such as `EVATAR_FRAMEWORK_ASR_URL`,
 `EVATAR_FRAMEWORK_LLM_URL`, `EVATAR_FRAMEWORK_TTS_URL`, model directories,

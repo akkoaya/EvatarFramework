@@ -1,11 +1,8 @@
 import io
-import json
 import struct
 import wave
 from array import array
 from pathlib import Path
-from types import SimpleNamespace
-from typing import Self
 
 import pytest
 
@@ -15,7 +12,6 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from evatar_framework.core.config import Settings
-from evatar_framework.providers.adapters import ProviderRequestError
 from evatar_framework.providers.contracts import HIDDEN_SECRET
 from evatar_framework.runtime import provider_api
 from evatar_framework.runtime.provider_api import create_provider_router
@@ -39,8 +35,9 @@ def test_provider_crud_dtos_masking_and_capabilities(tmp_path: Path) -> None:
         schema = client.get("/api/providers/schema")
         assert schema.status_code == 200
         assert {item["id"] for item in schema.json()["adapters"]} >= {
-            "cosyvoice2",
-            "funasr-streaming",
+            "piper",
+            "sherpa-melo-tts",
+            "sherpa-onnx-streaming",
             "openai-chat",
             "openai-speech",
             "openai-transcription",
@@ -106,7 +103,7 @@ def test_provider_api_structured_validation_errors(tmp_path: Path) -> None:
         }
 
 
-def test_cosyvoice_diagnostic_uses_framework_response_contract(
+def test_piper_diagnostic_uses_framework_response_contract(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     app = FastAPI()
@@ -115,52 +112,106 @@ def test_cosyvoice_diagnostic_uses_framework_response_contract(
     async def synthesize(*args: object, **kwargs: object) -> bytes:
         return bytes(320)
 
-    monkeypatch.setattr(provider_api, "_cosyvoice_audio", synthesize)
+    monkeypatch.setattr(provider_api, "_piper_audio", synthesize)
     request = {
         "capability": "tts",
-        "adapter": "cosyvoice2",
-        "name": "Local CosyVoice2",
-        "base_url": "http://127.0.0.1:50000",
-        "model": "iic/CosyVoice2-0.5B",
-        "settings": {"mode": "sft", "speaker_id": "中文女"},
-        "secrets": {"api_key": "private-value"},
+        "adapter": "piper",
+        "name": "Local Piper",
+        "base_url": "local://piper",
+        "model": "zh_CN-huayan-medium",
+        "settings": {
+            "model_path": "models/zh_CN-huayan-medium.onnx",
+            "config_path": str(tmp_path / "voice.onnx.json"),
+        },
+        "secrets": {},
+        "enabled": True,
+        "is_default": True,
+    }
+    (tmp_path / "voice.onnx.json").write_text(
+        '{"audio": {"sample_rate": 22050}}', encoding="utf-8"
+    )
+    with TestClient(app) as client:
+        provider_id = client.post("/api/providers", json=request).json()["id"]
+        response = client.post("/api/tests/tts", json={"provider_id": provider_id, "text": "你好"})
+        assert response.status_code == 200
+        assert response.headers["content-type"].startswith("audio/wav")
+        assert response.headers["x-audio-sample-rate"] == "22050"
+        assert response.headers["x-evatar-audio-bytes"] == str(len(response.content))
+        with wave.open(io.BytesIO(response.content), "rb") as wav:
+            assert wav.getframerate() == 22050
+            assert wav.getnchannels() == 1
+            assert wav.getsampwidth() == 2
+            assert wav.readframes(wav.getnframes()) == bytes(320)
+
+
+def test_melo_diagnostic_uses_model_sample_rate_and_wav_response(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = FastAPI()
+    app.include_router(create_provider_router(Settings(data_dir=tmp_path)))
+
+    async def synthesize(*args: object, **kwargs: object) -> tuple[bytes, int]:
+        return bytes(882), 44100
+
+    monkeypatch.setattr(provider_api, "_sherpa_melo_audio", synthesize)
+    request = {
+        "capability": "tts",
+        "adapter": "sherpa-melo-tts",
+        "name": "Local MeloTTS",
+        "base_url": "local://sherpa-melo-tts",
+        "model": "vits-melo-tts-zh_en",
+        "settings": {
+            "model_path": "models/melo/model.onnx",
+            "lexicon_path": "models/melo/lexicon.txt",
+            "tokens_path": "models/melo/tokens.txt",
+            "date_fst": "models/melo/date.fst",
+            "number_fst": "models/melo/number.fst",
+            "phone_fst": "models/melo/phone.fst",
+        },
+        "secrets": {},
         "enabled": True,
         "is_default": True,
     }
     with TestClient(app) as client:
         provider_id = client.post("/api/providers", json=request).json()["id"]
         response = client.post("/api/tests/tts", json={"provider_id": provider_id, "text": "你好"})
-        assert response.status_code == 200
-        assert response.headers["content-type"].startswith("audio/pcm")
-        assert response.headers["x-evatar-audio-bytes"] == "320"
-        assert response.content == bytes(320)
-        assert "private-value" not in response.text
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("audio/wav")
+    assert response.headers["x-audio-sample-rate"] == "44100"
+    with wave.open(io.BytesIO(response.content), "rb") as wav:
+        assert wav.getframerate() == 44100
+        assert wav.getnchannels() == 1
+        assert wav.getsampwidth() == 2
+        assert wav.readframes(wav.getnframes()) == bytes(882)
 
 
-def test_funasr_provider_diagnostic_uses_websocket_probe(
+def test_sherpa_provider_diagnostic_loads_local_model(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     app = FastAPI()
     app.include_router(create_provider_router(Settings(data_dir=tmp_path)))
     observed: dict[str, object] = {}
 
-    async def probe(provider: object, credentials: dict[str, str]) -> None:
-        observed["provider"] = provider
-        observed["credentials"] = credentials
+    async def transcribe(provider: object, pcm: bytes) -> str:
+        observed.update(provider=provider, pcm=pcm)
+        return ""
 
-    monkeypatch.setattr(provider_api, "_funasr_probe", probe)
+    monkeypatch.setattr(provider_api, "_sherpa_transcribe", transcribe)
     request = {
         "capability": "asr",
-        "adapter": "funasr-streaming",
-        "name": "Local FunASR",
-        "base_url": "http://127.0.0.1:10095",
-        "model": "paraformer-zh",
+        "adapter": "sherpa-onnx-streaming",
+        "name": "Local Sherpa",
+        "base_url": "local://sherpa-onnx",
+        "model": "streaming-zipformer-zh-14M-int8",
         "settings": {
-            "websocket_url": "ws://127.0.0.1:10095",
-            "mode": "2pass",
+            "tokens_path": "models/tokens.txt",
+            "encoder_path": "models/encoder.onnx",
+            "decoder_path": "models/decoder.onnx",
+            "joiner_path": "models/joiner.onnx",
             "sample_rate": 16000,
         },
-        "secrets": {"api_key": "private-value"},
+        "secrets": {},
         "enabled": True,
         "is_default": True,
     }
@@ -170,37 +221,38 @@ def test_funasr_provider_diagnostic_uses_websocket_probe(
 
     assert response.status_code == 200
     assert response.json()["output"] == {
-        "protocol": "funasr-websocket",
-        "mode": "2pass",
+        "runtime": "sherpa-onnx",
+        "provider": "cpu",
     }
-    assert observed["credentials"] == {"api_key": "private-value"}
-    assert "private-value" not in response.text
+    assert observed["pcm"] == bytes(3200)
 
 
-def test_funasr_audio_test_uses_uploaded_wav_over_websocket(
+def test_sherpa_audio_test_uses_uploaded_wav(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     app = FastAPI()
     app.include_router(create_provider_router(Settings(data_dir=tmp_path)))
     observed: dict[str, object] = {}
 
-    async def transcribe(provider: object, credentials: dict[str, str], pcm: bytes) -> str:
-        observed.update(provider=provider, credentials=credentials, pcm=pcm)
+    async def transcribe(provider: object, pcm: bytes) -> str:
+        observed.update(provider=provider, pcm=pcm)
         return "你好 Evatar"
 
-    monkeypatch.setattr(provider_api, "_funasr_transcribe", transcribe)
+    monkeypatch.setattr(provider_api, "_sherpa_transcribe", transcribe)
     request = {
         "capability": "asr",
-        "adapter": "funasr-streaming",
-        "name": "Local FunASR",
-        "base_url": "http://127.0.0.1:10095",
-        "model": "paraformer-zh",
+        "adapter": "sherpa-onnx-streaming",
+        "name": "Local Sherpa",
+        "base_url": "local://sherpa-onnx",
+        "model": "streaming-zipformer-zh-14M-int8",
         "settings": {
-            "websocket_url": "ws://127.0.0.1:10095",
-            "mode": "2pass",
+            "tokens_path": "models/tokens.txt",
+            "encoder_path": "models/encoder.onnx",
+            "decoder_path": "models/decoder.onnx",
+            "joiner_path": "models/joiner.onnx",
             "sample_rate": 16000,
         },
-        "secrets": {"api_key": "private-value"},
+        "secrets": {},
         "enabled": True,
         "is_default": True,
     }
@@ -214,12 +266,10 @@ def test_funasr_audio_test_uses_uploaded_wav_over_websocket(
     assert response.status_code == 200
     assert response.json()["transcript"] == "你好 Evatar"
     assert response.json()["timing"]["total_ms"] >= 0
-    assert observed["credentials"] == {"api_key": "private-value"}
     assert observed["pcm"] == bytes(3200)
-    assert "private-value" not in response.text
 
 
-def test_funasr_wav_conversion_downmixes_and_resamples() -> None:
+def test_asr_wav_conversion_downmixes_and_resamples() -> None:
     wav = io.BytesIO()
     with wave.open(wav, "wb") as output:
         output.setnchannels(2)
@@ -227,7 +277,7 @@ def test_funasr_wav_conversion_downmixes_and_resamples() -> None:
         output.setframerate(8000)
         output.writeframes(struct.pack("<" + "h" * 1600, *([1000, -1000] * 800)))
 
-    pcm = provider_api._funasr_pcm_from_upload(wav.getvalue(), sample_rate=16000)
+    pcm = provider_api._pcm_from_upload(wav.getvalue(), sample_rate=16000)
     samples = array("h")
     samples.frombytes(pcm)
 
@@ -235,7 +285,7 @@ def test_funasr_wav_conversion_downmixes_and_resamples() -> None:
     assert max(abs(sample) for sample in samples) <= 1
 
 
-def test_funasr_wav_conversion_accepts_float32() -> None:
+def test_asr_wav_conversion_accepts_float32() -> None:
     samples = struct.pack("<" + "f" * 8, -1.0, -0.5, 0.0, 0.5, 1.0, 2.0, -2.0, float("nan"))
     fmt = struct.pack("<HHIIHH", 3, 1, 16000, 64000, 4, 32)
     wav = (
@@ -249,67 +299,8 @@ def test_funasr_wav_conversion_accepts_float32() -> None:
         + samples
     )
 
-    pcm = provider_api._funasr_pcm_from_upload(wav, sample_rate=16000)
+    pcm = provider_api._pcm_from_upload(wav, sample_rate=16000)
     converted = array("h")
     converted.frombytes(pcm)
 
     assert converted.tolist() == [-32768, -16384, 0, 16384, 32767, 32767, -32768, 0]
-
-
-@pytest.mark.asyncio
-async def test_funasr_probe_uses_official_websocket_exchange() -> None:
-    class FakeWebSocket:
-        def __init__(self, responses: list[str]) -> None:
-            self.responses = responses
-            self.sent: list[object] = []
-
-        async def __aenter__(self) -> Self:
-            return self
-
-        async def __aexit__(self, *args: object) -> None:
-            return None
-
-        async def send(self, value: object) -> None:
-            self.sent.append(value)
-
-        async def recv(self) -> str:
-            return self.responses.pop(0)
-
-    websocket = FakeWebSocket(
-        [json.dumps({"mode": "2pass-offline", "is_final": True, "text": "你好"})]
-    )
-    connection: dict[str, object] = {}
-
-    def connect(url: str, **kwargs: object) -> FakeWebSocket:
-        connection.update({"url": url, **kwargs})
-        return websocket
-
-    provider = SimpleNamespace(
-        settings={
-            "websocket_url": "ws://127.0.0.1:10095",
-            "mode": "2pass",
-            "sample_rate": 16000,
-            "chunk_size": "5,10,5",
-            "language": "zh",
-        }
-    )
-    transcript = await provider_api._funasr_transcribe(
-        provider, {"api_key": "secret"}, bytes(3200), connect=connect
-    )
-
-    start = json.loads(str(websocket.sent[0]))
-    assert start["mode"] == "2pass"
-    assert start["audio_fs"] == 16000
-    assert start["language"] == "zh"
-    assert websocket.sent[1] == bytes(3200)
-    assert json.loads(str(websocket.sent[2])) == {"is_speaking": False, "is_end": True}
-    assert connection["subprotocols"] == ["binary"]
-    assert connection["additional_headers"] == {"Authorization": "Bearer secret"}
-    assert transcript == "你好"
-
-    malformed = FakeWebSocket(["not-json"])
-    with pytest.raises(ProviderRequestError) as caught:
-        await provider_api._funasr_transcribe(
-            provider, {}, bytes(3200), connect=lambda *args, **kwargs: malformed
-        )
-    assert caught.value.error.code == "malformed_response"

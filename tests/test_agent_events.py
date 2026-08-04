@@ -12,7 +12,13 @@ from evatar_framework.core.events import (
     encode_session_event,
 )
 from evatar_framework.providers.wakeword.openwakeword import WakeDetector
-from evatar_framework.runtime.agent import project_pipeline_metric
+from evatar_framework.runtime.agent import (
+    _llm_chunk_text,
+    build_turn_handling_options,
+    classify_job_outcome,
+    project_conversation_item,
+    project_pipeline_metric,
+)
 
 
 def test_wake_detector_threshold() -> None:
@@ -71,14 +77,120 @@ def test_session_event_decoder_rejects_unknown_versions() -> None:
 
 def test_agent_error_preserves_recoverability() -> None:
     event = AgentSessionEventProjector("room-1").error(
-        source="FunASRSTT", error="STTError", recoverable=True
+        source="SherpaOnnxSTT", error="STTError", recoverable=True
     )
 
     assert event.payload == {
-        "source": "FunASRSTT",
+        "source": "SherpaOnnxSTT",
         "error": "STTError",
         "recoverable": True,
     }
+
+
+def test_turn_defaults_enable_vad_interruptions_and_preemptive_llm() -> None:
+    options = build_turn_handling_options()
+    assert options["turn_detection"] == "vad"
+    assert options["endpointing"] == {"mode": "dynamic", "min_delay": 0.3, "max_delay": 2.0, "alpha": 0.9}
+    assert options["interruption"] == {
+        "enabled": True,
+        "mode": "vad",
+        "min_duration": 0.3,
+        "min_words": 0,
+        "resume_false_interruption": True,
+        "false_interruption_timeout": 1.0,
+    }
+    assert options["preemptive_generation"] == {"enabled": True, "preemptive_tts": False}
+
+
+def test_livekit_session_connect_options_import_matches_pinned_runtime() -> None:
+    pytest.importorskip("livekit.agents")
+    from livekit.agents.voice.agent_session import SessionConnectOptions
+
+    options = SessionConnectOptions()
+    assert options.stt_conn_options.max_retry >= 0
+
+
+def test_transcript_events_are_additive_and_correlated() -> None:
+    projector = AgentSessionEventProjector("room-1")
+    partial = projector.transcript_partial("你好", correlation_id="turn-1", language="zh")
+    final = projector.transcript_final("你好。", correlation_id="turn-1", language="zh")
+    assert partial.kind is EventKind.TRANSCRIPT
+    assert partial.name == "transcript_partial"
+    assert final.payload["correlation_id"] == "turn-1"
+    assert final.payload["role"] == "user"
+    assert decode_session_event(encode_session_event(final)).payload["text"] == "你好。"
+
+
+def test_assistant_transcript_is_additive_and_keeps_turn_correlation() -> None:
+    event = AgentSessionEventProjector("room-1").transcript_final(
+        "你好，我是本地助手。", correlation_id="turn-1", role="assistant"
+    )
+
+    assert event.payload["role"] == "assistant"
+    assert decode_session_event(encode_session_event(event)).payload["correlation_id"] == "turn-1"
+
+
+def test_assistant_partial_projection_uses_replaceable_cumulative_text() -> None:
+    event = AgentSessionEventProjector("room-1").transcript_partial(
+        "你好，我是", correlation_id="turn-1", role="assistant"
+    )
+
+    assert event.payload["role"] == "assistant"
+    assert event.payload["text"] == "你好，我是"
+    assert event.payload["correlation_id"] == "turn-1"
+
+
+def test_llm_chunk_text_ignores_tool_only_chunks() -> None:
+    assert _llm_chunk_text("你好") == "你好"
+    assert _llm_chunk_text(SimpleNamespace(delta=SimpleNamespace(content="世界"))) == "世界"
+    assert _llm_chunk_text(SimpleNamespace(delta=SimpleNamespace(tool_calls=[]))) == ""
+
+
+def test_conversation_projection_ignores_user_and_empty_items() -> None:
+    projector = AgentSessionEventProjector("room-1")
+    assert project_conversation_item(projector, SimpleNamespace(role="user", text_content="你好")) is None
+    assert project_conversation_item(projector, SimpleNamespace(role="assistant", text_content="  ")) is None
+    assistant = project_conversation_item(
+        projector,
+        SimpleNamespace(role="assistant", text_content="你好，我是 Agent。"),
+        correlation_id="turn-1",
+    )
+    assert assistant is not None
+    assert assistant.payload["role"] == "assistant"
+    assert assistant.payload["text"] == "你好，我是 Agent。"
+
+
+def test_stage_failure_is_additive_and_structured() -> None:
+    event = AgentSessionEventProjector("room-1").stage_failed(
+        stage="tts",
+        error_code="upstream_502",
+        retryable=True,
+        correlation_id="turn-1",
+    )
+    decoded = decode_session_event(encode_session_event(event))
+    assert decoded.kind is EventKind.ERROR
+    assert decoded.name == "stage_failed"
+    assert decoded.payload["retryable"] is True
+    assert decoded.payload["correlation_id"] == "turn-1"
+
+
+def test_agent_playback_events_preserve_turn_correlation() -> None:
+    events = AgentSessionEventProjector("room-1").agent_state_changed(
+        "thinking", "speaking", correlation_id="turn-1"
+    )
+    assert events[0].payload["correlation_id"] == "turn-1"
+    assert events[1].name == "playback_started"
+    assert events[1].payload["correlation_id"] == "turn-1"
+
+
+def test_job_outcome_classification_distinguishes_leave_network_and_worker() -> None:
+    assert classify_job_outcome("participant_disconnected", None) == "normal_leave"
+    assert (
+        classify_job_outcome("participant_disconnected", None, "connection_timeout")
+        == "network_disconnect"
+    )
+    assert classify_job_outcome("error", ConnectionError("network reset")) == "network_disconnect"
+    assert classify_job_outcome("error", RuntimeError("bug")) == "worker_failure"
 
 
 @pytest.mark.parametrize(
@@ -151,3 +263,21 @@ def test_unknown_livekit_metric_is_not_projected() -> None:
         )
         is None
     )
+
+
+def test_asr_metric_includes_first_non_empty_transcript_latency() -> None:
+    event = project_pipeline_metric(
+        AgentSessionEventProjector("room-1"),
+        SimpleNamespace(
+            type="stt_metrics",
+            duration=0.42,
+            audio_duration=1.5,
+            streamed=True,
+            request_id="stt-1",
+        ),
+        asr_first_response_ms=185.5,
+    )
+
+    assert event is not None
+    assert event.payload["component"] == "asr"
+    assert event.payload["first_response_ms"] == 185.5
