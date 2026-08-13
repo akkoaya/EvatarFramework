@@ -141,3 +141,37 @@ Rewrote EvatarFramework README with current LiveKit Agent architecture, edge dep
 ### Next Steps
 
 - None - task complete
+
+
+## Session 5: Rewrite README and clarify latency semantics
+
+**Date**: 2026-08-13
+**Task**: Rewrite README and clarify latency semantics
+**Branch**: `main`
+
+### Summary
+
+重写 EvatarFramework README 为中文主文档并新增英文版与 docs 文档；明确 ASR 首字延迟、LLM TTFT、TTS TTFB 等首响应延迟口径；补充 Apache-2.0 LICENSE。EvatarFramework-plugins 同步更新中英文 README 与协议/最佳实践文档，统一延迟语义。框架 pytest 99 passed, plugins pytest 22 passed, ruff 与 git diff --check 通过。
+
+### Main Changes
+
+- Detailed change bullets were not supplied; see the summary above.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `dfcd452` | (see git log) |
+| `0f5e2a8` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
