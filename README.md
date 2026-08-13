@@ -1,227 +1,193 @@
 # EvatarFramework
 
-EvatarFramework is an edge-oriented, LiveKit-native framework for building
-real-time voice agents. It provides the session runtime, provider contracts,
-local CPU speech adapters, a small operations console, and the events needed by
-a browser or native client.
+**简体中文** | [English](README_EN.md)
 
-The framework uses a cascading voice pipeline:
+EvatarFramework 是面向实时语音交互的 LiveKit 原生框架，提供统一会话运行时、Provider 配置、浏览器控制台、诊断能力和版本化会话事件。
 
-```text
-microphone -> LiveKit WebRTC -> Agent Worker -> AgentSession
-           -> wake gate -> Silero VAD / turn handling
-           -> streaming ASR -> streaming LLM text -> sentence TTS
-           -> LiveKit audio track -> client playback
-```
+## 核心能力
 
-`AgentSession` is the only conversation executor. It owns turn detection,
-conversation history, STT/LLM/TTS orchestration, playback, interruption, idle
-timeouts, and provider retry boundaries. Framework events and telemetry observe
-that session; they do not create a second audio queue or conversation state
-machine.
+- 使用单一 `AgentSession` 管理 VAD、轮次检测、对话历史、ASR、LLM、TTS、播放、打断和超时。
+- 通过 Provider 管理 ASR、LLM、TTS，支持启用、默认项、连接测试和响应测试。
+- 使用 SQLite 保存配置，AES-GCM 加密 API Key 等敏感信息。
+- 提供浏览器控制台、音频诊断、模型测试、会话测试和延迟指标。
+- 支持 `disabled`、`continuous`、`wake_each_turn` 三种唤醒模式。
+- 支持 OpenAI-compatible HTTP Provider，以及 [EvatarFramework-plugins](https://github.com/akkoaya/EvatarFramework-plugins) 本地语音适配器。
 
-## Current Stack
+## 实时延迟口径
 
-| Layer | Current implementation | Runtime boundary |
+当前边缘设备方案使用 sherpa-onnx 流式 Zipformer ASR、Ollama 流式 LLM 和 sherpa-onnx MeloTTS VITS。实时交互首先关注“多久出现第一个有效结果”，而不是处理完整段落用了多久：
+
+| 阶段 | 主要实时指标 | 起点 | 终点 |
+| --- | --- | --- | --- |
+| ASR | 首字延迟（First Transcript Latency） | LiveKit `speech_started` | 首个非空 interim 或 final transcript |
+| LLM | 首 token 延迟（TTFT） | LLM 请求发出 | 首个可展示 token |
+| TTS | 首音频延迟（TTFB） | 首个 TTS 文本块提交 | 首个 PCM / audio frame |
+| 端到端 | 首播延迟 | 用户停止说话 | 浏览器开始播放回复音频 |
+
+`duration_ms` 表示某阶段从开始到完成的整段处理时间，只用于吞吐、资源占用和故障分析；它不是 ASR 首字延迟、LLM TTFT 或 TTS TTFB。ASR final/EOU 延迟也会记录，但它描述定稿速度，不代替首字延迟。
+
+MeloTTS VITS 本身不是声学帧级流式模型。框架先流式接收 LLM token，再按自然句边界提交 TTS；每个句子块完成离线 VITS 推理后立即播放，因此这里的 TTS TTFB 是“第一个句子块提交到首个音频帧”的时间，而不是整段回答的合成时间。
+
+真实数值由 `/session` 在实际浏览器会话中采集。发布性能数据时应同时记录模型、硬件、音频输入、文本块大小以及冷启动/热启动状态，不能用 `/models` 的整段文件识别或完整合成耗时冒充首响应延迟。
+
+## 特点
+
+- **Provider 配置面与实时会话面一体化**：模型配置、加密凭据、默认 Provider、连接测试、模型响应测试和 LiveKit 会话使用同一套 Provider 记录。
+- **边缘设备优先**：可以组合本地 CPU/ONNX 流式 ASR、Ollama LLM 和本地 TTS，语音模型适配器独立版本化。
+- **单一会话执行器**：直接使用 LiveKit `AgentSession` 管理轮次、打断、历史和播放，框架不叠加另一套对话状态机。
+- **可验证的客户端契约**：partial/final transcript、助手文本、播放、打断、错误和指标使用版本化 EvatarFramework 事件。
+- **从配置到会话的诊断链路**：`/providers`、`/models`、`/audio`、`/session` 和 `/api/voice/health` 覆盖模型连接、单模块响应、音频设备和完整会话。
+- **业务接口保持稳定**：业务应用面向 EvatarFramework Provider 与会话 API，底层实时通信和模型实现可以替换。
+
+## 对比
+
+| 项目 | 主要定位 | EvatarFramework 的侧重点 |
 | --- | --- | --- |
-| Media transport | LiveKit Server `v1.13.4`, WebRTC, `livekit-client` `2.15.x` | Docker or an externally managed LiveKit server |
-| Agent runtime | Python LiveKit Agents `1.6.x`, one `AgentSession` per room | Evatar Agent Worker |
-| Turn handling | Silero VAD, dynamic endpointing, VAD interruption, optional `Hi_Eva` wake word | Agent Worker |
-| ASR | sherpa-onnx streaming Chinese Zipformer, CPU/ONNX | Loaded in the Agent Worker from local model files |
-| LLM | OpenAI-compatible chat streaming, commonly Ollama with `qwen2.5:1.5b-instruct-q4_K_M` | External LLM endpoint |
-| TTS | sherpa-onnx MeloTTS VITS, CPU/ONNX | Loaded in the Agent Worker from local model files |
-| Web console | React, Vite, TanStack Query, LiveKit Client | Served by FastAPI or run with Vite |
+| [LiveKit Agents](https://github.com/livekit/agents) | 实时媒体与 Agent Runtime | 在其上提供 Provider 存储、加密配置、模型实验台、健康检查和 EvatarFramework 会话事件 |
+| [Dify](https://github.com/langgenius/dify) | LLM 应用编排、工作流、知识库与运营平台 | 聚焦低延迟双向语音、浏览器 WebRTC、VAD、唤醒、打断和音频播放生命周期 |
+| [xiaozhi-esp32-server](https://github.com/xinnan-tech/xiaozhi-esp32-server) | ESP32/IoT 语音设备服务端 | 聚焦浏览器与数字人客户端、LiveKit room 隔离和可替换 Provider 契约 |
+| [Qwen Audio Agent](https://github.com/QwenAudio/qwen-audio-agent) | Qwen 音频模型与音频 Agent 范式 | 当前采用可审计、可独立替换的 ASR → LLM → TTS 级联链路 |
+| [Hugging Face speech-to-speech](https://github.com/huggingface/speech-to-speech) | 开源实时语音对话参考实现 | 增加持久 Provider 管理、凭据保护、控制台诊断和版本化业务事件 |
 
-The current MeloTTS adapter is sentence-level streaming: LLM text is forwarded
-as soon as a natural sentence boundary is available, but the VITS model itself
-does not produce acoustic chunks like an autoregressive streaming TTS model.
+EvatarFramework 适合需要自托管模型、浏览器实时语音、Provider 可替换性和统一诊断界面的项目。只需固定模型完成单个原型时，直接使用 LiveKit Agents 会更轻量；需要工作流、知识库和大量 SaaS 集成时，Dify 的产品范围更完整。
 
-## What Evatar Owns
-
-- Versioned provider records, encrypted credentials, validation, and diagnostics.
-- LiveKit token creation, unique browser rooms, Agent dispatch, and reconnect
-  handling.
-- Wake-word gating, VAD turn boundaries, barge-in cancellation, and playback
-  lifecycle.
-- Streaming partial/final transcripts, assistant text projection, stage metrics,
-  correlation IDs, recoverable errors, and `/api/voice/health`.
-- A product-neutral local console for inspecting providers and exercising a
-  complete voice session.
-
-Model services remain outside the framework. Evatar does not start or supervise
-Ollama, model download jobs, CUDA processes, or a second ASR/TTS server.
-
-## Repository Layout
+## 语音链路
 
 ```text
-src/evatar_framework/              Python framework and runtime
-examples/browser-voice-client/     React operations console
-deploy/livekit/                     LiveKit, Agent, and Web compose stack
-deploy/windows/                     Windows startup helper
-docs/                               Architecture and migration notes
-native/audio_gateway/               Optional Windows native audio gateway
+浏览器麦克风 -> LiveKit WebRTC -> Agent Worker -> AgentSession
+           -> 唤醒门控 / Silero VAD / 轮次处理
+           -> 流式 ASR -> 流式 LLM -> 句子级 TTS
+           -> LiveKit 音频轨 -> 浏览器播放
 ```
 
-## Requirements
+`AgentSession` 是唯一会话执行器，框架事件只观察该会话。
 
-- Python 3.11 or newer.
-- Node.js 18 or newer and npm or pnpm for the browser console.
-- Docker Desktop if LiveKit is run with the included Compose file.
-- Ollama or another OpenAI-compatible streaming chat endpoint.
-- Local sherpa-onnx ASR and MeloTTS model assets.
-- The separately versioned `EvatarFramework-plugins` package for the local
-  sherpa adapters.
+## 项目边界
 
-The local speech path does not require PyTorch, CUDA, FunASR, or CosyVoice.
+EvatarFramework 负责 Provider 合同、配置加密、会话编排、浏览器连接、诊断和事件投影。模型服务、模型权重、GPU/CUDA/PyTorch 环境和第三方服务进程由部署环境提供。
 
-## Install
+## 项目结构
 
-From the framework repository:
+```text
+src/evatar_framework/              Python 框架与运行时
+examples/browser-voice-client/     React/Vite 浏览器控制台
+deploy/livekit/                    LiveKit 与 Compose 配置
+docs/                              架构与使用文档
+native/audio_gateway/              可选 Windows 音频网关
+```
+
+## 环境要求
+
+- Python 3.11 或更高版本
+- Node.js 18 或更高版本
+- Docker Desktop（使用内置 LiveKit 部署时）
+- Ollama 或其他 OpenAI-compatible 流式 LLM 地址
+- 外部 ASR/TTS Provider，或本地语音模型文件
+
+## 安装
 
 ```powershell
+git clone https://github.com/akkoaya/EvatarFramework.git
+cd EvatarFramework
 python -m pip install -e ".[dev,runtime]"
-python -m pip install -e D:\Project\MyProject\EvatarFramework-plugins
-```
-
-Install the browser dependencies when developing the console:
-
-```powershell
 npm --prefix examples/browser-voice-client ci
 ```
 
-Set `EVATAR_FRAMEWORK_DATA_DIR` to a writable directory for direct Python runs.
-When using Compose, `EVATAR_FRAMEWORK_DATA_ROOT` selects the host directory
-mounted at `/data`. The first run creates the SQLite provider database and an
-AES-GCM master key there. For a stable deployment, set
-`EVATAR_FRAMEWORK_SECRET_KEY` to a base64-encoded 32-byte key instead.
+使用本地语音适配器时：
 
-## Configure Providers
+```powershell
+git clone https://github.com/akkoaya/EvatarFramework-plugins.git
+python -m pip install -e EvatarFramework-plugins
+```
 
-Start the LLM endpoint separately. For the default local Ollama setup:
+## Provider 配置
+
+以 Ollama 为例：
 
 ```powershell
 ollama serve
 ollama pull qwen2.5:1.5b-instruct-q4_K_M
 ```
 
-Open the console at `http://127.0.0.1:8000/providers`, create one enabled
-default for each capability, and run the built-in provider tests.
+打开 `http://127.0.0.1:8000/providers`，分别创建并启用 ASR、LLM、TTS 默认 Provider。
 
-Recommended local provider records:
-
-| Capability | Adapter | Base URL | Required settings |
+| 能力 | Adapter | Base URL | 主要设置 |
 | --- | --- | --- | --- |
-| ASR | `sherpa-onnx-streaming` | `local://sherpa-onnx` | `tokens_path`, `encoder_path`, `decoder_path`, `joiner_path`, `model_type`, `sample_rate=16000` |
-| LLM | `openai-chat` | `http://127.0.0.1:11434/v1` | model name, API key value such as `local` |
-| TTS | `sherpa-melo-tts` | `local://sherpa-melo-tts` | VITS model, lexicon, tokens, date/number/phone FST files |
+| ASR | `sherpa-onnx-streaming` | `local://sherpa-onnx` | 模型路径、`model_type`、`sample_rate` |
+| LLM | `openai-chat` | `http://127.0.0.1:11434/v1` | 模型名称、API Key |
+| TTS | `sherpa-melo-tts` | `local://sherpa-melo-tts` | VITS、lexicon、tokens、可选 rule FST |
 
-For the current large Zipformer export, set `model_type` to the value required
-by that export (for example `zipformer2`). The model type is explicit and is
-never inferred from a filename. The TTS model uses the official
-`vits-melo-tts-zh_en` asset layout; its sample rate is read from the model.
+唤醒模式通过 `EVATAR_FRAMEWORK_WAKE_MODE` 设置：`disabled` 无需唤醒词，`continuous` 持续检测，`wake_each_turn` 每轮检测。
 
-The default wake word is `Hi_Eva`. Set `EVATAR_FRAMEWORK_WAKE_MODE=disabled` to
-pass microphone audio directly to VAD, or use `continuous` / `wake_each_turn`
-when a wake word is desired.
+## 运行
 
-## Run
-
-### Separate terminals
+分别打开三个终端：
 
 ```powershell
-# Terminal 1: LiveKit Server
+# 终端 1：LiveKit Server
 docker compose -f deploy/livekit/docker-compose.yml up livekit
+```
 
-# Terminal 2: LiveKit Agent Worker
+```powershell
+# 终端 2：Agent Worker
 python -m evatar_framework.runtime.agent dev
+```
 
-# Terminal 3: FastAPI and the built console
+```powershell
+# 终端 3：FastAPI 与控制台
 python -m uvicorn evatar_framework.runtime.web_app:app --host 127.0.0.1 --port 8000
 ```
 
-Build the console before opening the FastAPI-served UI:
+构建控制台并访问 `http://127.0.0.1:8000`：
 
 ```powershell
 npm --prefix examples/browser-voice-client run build
 ```
 
-Then open `http://127.0.0.1:8000`. During frontend development, run Vite
-instead and keep the API on port 8000:
+常用页面：`/providers`、`/audio`、`/models`、`/session`、`/api/voice/health`。
 
-```powershell
-pnpm --dir examples/browser-voice-client dev --host 127.0.0.1 --port 3000
-```
+## 文档
 
-The Compose stack can build and run LiveKit, Agent, and Web together:
+- [文档首页](docs/README.md)
+- [架构说明](docs/architecture.md)
+- [快速开始](docs/getting-started.md)
+- [Provider 接入](docs/provider-integration.md)
+- [LiveKit 会话](docs/livekit-session.md)
+- [插件集成](docs/plugins-integration.md)
+- [开发指南](docs/development.md)
+- [迁移指南](docs/migration-to-framework.md)
+- [English README](README_EN.md)
 
-```powershell
-docker compose -f deploy/livekit/docker-compose.yml up --build
-```
-
-The Compose build expects `EvatarFramework-plugins` at the sibling path used by
-`additional_contexts`. It still does not start Ollama or download speech models.
-
-### Useful endpoints
-
-| Endpoint | Purpose |
-| --- | --- |
-| `/` | Built operations console |
-| `/providers` | Provider configuration and connection tests |
-| `/audio` | Audio input/output diagnostics |
-| `/models` | Provider model tests |
-| `/session` | LiveKit voice session, transcripts, and latency metrics |
-| `/health` | API process health |
-| `/api/voice/health` | LiveKit, Worker, ASR, LLM, and TTS readiness |
-
-The browser publishes one microphone track with AEC, noise suppression, and
-automatic gain control. It waits for an `agent-*` participant before reporting
-the session as ready. Reliable version-1 session events carry partial/final
-transcripts, playback state, interruptions, stage failures, and pipeline
-metrics.
-
-## Development Checks
+## 开发检查
 
 ```powershell
 python -m ruff check src tests
 python -m mypy src
 python -m pytest -q
-python -m compileall src tests
 npm --prefix examples/browser-voice-client run typecheck
 npm --prefix examples/browser-voice-client test
 npm --prefix examples/browser-voice-client run build
 ```
 
-See [the architecture guide](docs/architecture.md) for layer boundaries and
-[the migration guide](docs/migration-to-framework.md) for provider changes.
+## 贡献
 
-## Explicit Non-Goals
+欢迎通过 Issue 和 Pull Request 参与开发。新增 Provider、会话事件或运行时行为时，请同时补充配置校验、失败路径测试和文档，并确保后端与前端检查通过。
 
-The current framework is a browser-first cascading voice agent. It does not yet
-provide function tools or MCP, multi-agent handoff, LiveKit RealtimeModel
-end-to-end speech-to-speech, a LiveKit Avatar plugin, automatic model-service
-management, or Qwen Audio background-agent queues.
+本项目的设计和实现参考了以下开源项目：
 
-## Acknowledgements
+- [LiveKit Agents](https://github.com/livekit/agents)：`AgentSession`、WebRTC room、STT/LLM/TTS 接口、轮次处理、打断和指标。
+- [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)：CPU/ONNX 流式 Zipformer ASR 与 VITS TTS。
+- [MeloTTS](https://github.com/myshell-ai/MeloTTS)：中文语音模型和 TTS 资产。
+- [Ollama](https://github.com/ollama/ollama)：本地 OpenAI-compatible LLM 服务。
+- [openWakeWord](https://github.com/dscripka/openWakeWord)：本地唤醒词检测。
+- [Dify](https://github.com/langgenius/dify)：Provider 管理、模型诊断和应用控制台的产品设计参考。
+- [xiaozhi-esp32-server](https://github.com/xinnan-tech/xiaozhi-esp32-server)：语音设备接入、Provider 配置与管理页面参考。
+- [local-livekit-plugins](https://github.com/CoreWorxLab/local-livekit-plugins)：本地 LiveKit 语音插件边界参考。
+- [Hugging Face speech-to-speech](https://github.com/huggingface/speech-to-speech)：级联流式链路、取消传播和阶段测量参考。
+- [Qwen Audio Agent](https://github.com/QwenAudio/qwen-audio-agent)：音频 Agent、流式交互和后台任务设计参考。
 
-EvatarFramework uses or learns from the following open-source projects and
-documentation:
+各项目及模型资产的许可证以其上游仓库说明为准。
 
-- [LiveKit Agents](https://docs.livekit.io/agents/) for WebRTC rooms,
-  `AgentSession`, provider interfaces, turn handling, interruption, and metrics.
-- [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) for CPU/ONNX streaming
-  Zipformer ASR and MeloTTS VITS inference.
-- [MeloTTS](https://github.com/myshell-ai/MeloTTS) for the voice model and
-  official text-to-speech assets.
-- [Ollama](https://github.com/ollama/ollama) for the local OpenAI-compatible LLM
-  endpoint used in edge deployments.
-- [openWakeWord](https://github.com/dscripka/openWakeWord) for wake-word
-  detection integration.
-- [CoreWorxLab/local-livekit-plugins](https://github.com/CoreWorxLab/local-livekit-plugins)
-  for local LiveKit plugin boundary and adapter design references.
-- [Hugging Face speech-to-speech](https://github.com/huggingface/speech-to-speech)
-  and [Qwen Audio Agent](https://github.com/QwenAudio/qwen-audio-agent) for
-  streaming, cancellation, and voice-agent architecture references.
-- [awesome-digital-human-live2d](https://github.com/wan-h/awesome-digital-human-live2d)
-  for digital-human and Live2D interaction references used by downstream UI work.
+## 许可证
 
-Please consult each upstream project for its license and model-asset terms.
+本项目基于 [Apache License 2.0](LICENSE) 发布。

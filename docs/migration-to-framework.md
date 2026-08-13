@@ -11,10 +11,11 @@ This pre-release change removes model-service deployment from EvatarFramework.
    model IDs, and credentials.
 5. Test the connections and select one enabled default per capability.
 
-When using local sherpa-onnx STT or MeloTTS ONNX, install the sibling adapter package:
+When using local sherpa-onnx STT or MeloTTS ONNX, install the adapter package:
 
 ```powershell
-python -m pip install -e D:\Project\MyProject\EvatarFramework-plugins
+git clone https://github.com/akkoaya/EvatarFramework-plugins.git
+python -m pip install -e EvatarFramework-plugins
 ```
 
 Sherpa-onnx STT and MeloTTS are not services: they load configured model files in the
