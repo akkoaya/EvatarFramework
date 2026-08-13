@@ -175,3 +175,37 @@ Rewrote EvatarFramework README with current LiveKit Agent architecture, edge dep
 ### Next Steps
 
 - None - task complete
+
+
+## Session 6: Edge performance benchmark engineering
+
+**Date**: 2026-08-13
+**Task**: Edge performance benchmark engineering
+**Branch**: `main`
+
+### Summary
+
+实现双轨性能基准（阶段夹具 + 脚本化实时会话）、预算门槛、只读 API 与 /benchmarks 控制台页；修复真实 sherpa 流式 ASR 的同步 push_frame 语义、MeloTTS 夹具电平时长问题与 LLM chunk 文本提取；在开发机跑出真实基线（ASR 首字 p50 59.35ms / p95 79.75ms，LLM TTFT p50 130.91ms / p95 596.95ms，TTS TTFB p50 192.93ms / p95 472.95ms）并写入中英文 README 与 docs/benchmark.md；README 重构差异化、Agent 功能并减少 LiveKit 提及。框架 pytest 116 passed, ruff 通过, 前端 typecheck/test/build 通过。
+
+### Main Changes
+
+- Detailed change bullets were not supplied; see the summary above.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `473abbd` | (see git log) |
+| `0e8f6b6` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

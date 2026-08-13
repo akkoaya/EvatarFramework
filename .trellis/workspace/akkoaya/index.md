@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 5
+- **Total Sessions**: 6
 - **Last Active**: 2026-08-13
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~177 | Active |
+| `journal-1.md` | ~211 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 6 | 2026-08-13 | Edge performance benchmark engineering | `473abbd`, `0e8f6b6` | `main` |
 | 5 | 2026-08-13 | Rewrite README and clarify latency semantics | `dfcd452`, `0f5e2a8` | `main` |
 | 4 | 2026-08-04 | Finalize edge voice pipeline and local plugin adapters | `f53aaa0`, `8750f4f` | `main` |
 | 3 | 2026-07-29 | External LiveKit voice plugins | `36ffcc7`, `b0492f1` | `main` |
