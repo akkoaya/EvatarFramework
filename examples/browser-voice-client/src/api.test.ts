@@ -17,3 +17,15 @@ describe('model test API normalization', () => {
     expect(partials).toEqual(['你', '你好'])
   })
 })
+
+describe('benchmark API normalization', () => {
+  it('lists benchmark runs', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ items: [{ run_id: 'run-1', track: 'stage', repeat: 3, status: 'completed', created_at: '2026-08-13T00:00:00Z', hardware: {}, stages: {} }] }), { status: 200, headers: { 'Content-Type': 'application/json' } })))
+    await expect(api.benchmarks()).resolves.toMatchObject({ items: [{ run_id: 'run-1' }] })
+  })
+
+  it('loads a benchmark run detail', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ run_id: 'run-2', track: 'session', repeat: 1, status: 'completed', created_at: '2026-08-13T00:00:00Z', hardware: { platform: 'test' }, stages: { asr: { count: 1, ok: 1, failed: 0, first_response_ms: { p50: 100, p95: 200 } } }, tuning: {}, fixtures: {}, samples_path: 'run-2/samples.jsonl' }), { status: 200, headers: { 'Content-Type': 'application/json' } })))
+    await expect(api.benchmark('run-2')).resolves.toMatchObject({ run_id: 'run-2', samples_path: 'run-2/samples.jsonl' })
+  })
+})

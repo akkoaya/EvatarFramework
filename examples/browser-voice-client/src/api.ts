@@ -66,6 +66,40 @@ export interface VoiceHealth {
   components: Record<'livekit' | 'agent_worker' | Capability, VoiceHealthComponent>
 }
 
+export interface BenchmarkMetric {
+  count: number
+  p50: number
+  p95: number
+  mean: number
+  min: number
+  max: number
+}
+
+export interface BenchmarkStage {
+  count: number
+  ok: number
+  failed: number
+  first_response_ms?: BenchmarkMetric | null
+  duration_ms?: BenchmarkMetric | null
+}
+
+export interface BenchmarkRunSummary {
+  run_id: string
+  created_at: string
+  track: 'stage' | 'session'
+  repeat: number
+  status: string
+  hardware: Record<string, unknown>
+  stages: Record<string, BenchmarkStage>
+}
+
+export interface BenchmarkRunDetail extends BenchmarkRunSummary {
+  schema_version: number
+  tuning: Record<string, unknown>
+  fixtures: Record<string, unknown>
+  samples_path: string
+}
+
 async function responseError(response: Response): Promise<Error> {
   let message = `Request failed (${response.status})`
   try {
@@ -104,6 +138,8 @@ export const api = {
   capabilities: () => request<{ items: CapabilityState[] }>('/api/capabilities'),
   health: () => request<{ status: string; service: string }>('/health'),
   voiceHealth: () => request<VoiceHealth>('/api/voice/health'),
+  benchmarks: () => request<{ items: BenchmarkRunSummary[] }>('/api/benchmarks'),
+  benchmark: (runId: string) => request<BenchmarkRunDetail>(`/api/benchmarks/${encodeURIComponent(runId)}`),
   createProvider: (input: ProviderInput) => request<Provider>('/api/providers', { method: 'POST', ...json(input) }),
   updateProvider: (id: string, input: ProviderInput) => request<Provider>(`/api/providers/${id}`, { method: 'PUT', ...json(input) }),
   deleteProvider: (id: string) => request<{ deleted: boolean }>(`/api/providers/${id}`, { method: 'DELETE' }),

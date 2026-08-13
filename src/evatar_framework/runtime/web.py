@@ -8,6 +8,7 @@ from ..core.config import Settings, WakeMode
 from ..integrations.livekit.tokens import create_room_token
 from ..providers.memory.store import MemoryStore, UserProfile
 from ..providers.speaker.store import RegistrationSession, SpeakerStore
+from .benchmark_api import create_benchmark_router
 from .provider_api import create_provider_router, create_provider_service
 from .voice_health import collect_voice_health
 
@@ -43,6 +44,7 @@ def create_app(settings: Settings | None = None):
         allow_headers=["*"] ,
     )
     app.include_router(create_provider_router(config))
+    app.include_router(create_benchmark_router(config))
     provider_service = create_provider_service(config)
 
     class ProfileRequest(BaseModel):

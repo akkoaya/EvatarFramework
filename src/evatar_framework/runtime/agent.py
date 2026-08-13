@@ -32,28 +32,28 @@ from .telemetry import SessionTelemetry
 logger = logging.getLogger(__name__)
 
 
-def build_turn_handling_options() -> dict[str, object]:
+def build_turn_handling_options(settings: Settings | None = None) -> dict[str, object]:
     """Build the LiveKit 1.6 turn contract without importing its runtime types."""
-    defaults = DEFAULT_TURN_HANDLING
+    config = settings or get_settings()
     return {
-        "turn_detection": defaults.turn_detection,
+        "turn_detection": DEFAULT_TURN_HANDLING.turn_detection,
         "endpointing": {
             "mode": "dynamic",
-            "min_delay": defaults.min_endpointing_delay,
-            "max_delay": defaults.max_endpointing_delay,
-            "alpha": defaults.endpointing_alpha,
+            "min_delay": config.endpointing_min_delay,
+            "max_delay": config.endpointing_max_delay,
+            "alpha": config.endpointing_alpha,
         },
         "interruption": {
-            "enabled": defaults.allow_interruptions,
-            "mode": "vad",
-            "min_duration": defaults.min_interruption_duration,
-            "min_words": defaults.min_interruption_words,
-            "resume_false_interruption": defaults.resume_false_interruption,
-            "false_interruption_timeout": defaults.false_interruption_timeout,
+            "enabled": DEFAULT_TURN_HANDLING.allow_interruptions,
+            "mode": DEFAULT_TURN_HANDLING.turn_detection,
+            "min_duration": config.interruption_min_duration,
+            "min_words": DEFAULT_TURN_HANDLING.min_interruption_words,
+            "resume_false_interruption": DEFAULT_TURN_HANDLING.resume_false_interruption,
+            "false_interruption_timeout": DEFAULT_TURN_HANDLING.false_interruption_timeout,
         },
         "preemptive_generation": {
-            "enabled": defaults.preemptive_generation,
-            "preemptive_tts": defaults.preemptive_tts,
+            "enabled": DEFAULT_TURN_HANDLING.preemptive_generation,
+            "preemptive_tts": DEFAULT_TURN_HANDLING.preemptive_tts,
         },
     }
 

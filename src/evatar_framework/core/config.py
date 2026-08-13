@@ -78,6 +78,19 @@ class Settings(BaseSettings):
     continuous_idle_timeout_seconds: float = Field(default=60.0, ge=1, le=3600)
     wake_threshold: float = Field(default=0.5, ge=0, le=1)
 
+    endpointing_min_delay: float = Field(
+        default=DEFAULT_TURN_HANDLING.min_endpointing_delay, ge=0.05, le=10.0
+    )
+    endpointing_max_delay: float = Field(
+        default=DEFAULT_TURN_HANDLING.max_endpointing_delay, ge=0.05, le=20.0
+    )
+    endpointing_alpha: float = Field(
+        default=DEFAULT_TURN_HANDLING.endpointing_alpha, ge=0.0, le=1.0
+    )
+    interruption_min_duration: float = Field(
+        default=DEFAULT_TURN_HANDLING.min_interruption_duration, ge=0.0, le=10.0
+    )
+
     speaker_mode: SpeakerMode = "registered"
     speaker_match_threshold: float = Field(default=0.65, ge=-1, le=1)
     speaker_embedding_dim: int = Field(default=192, ge=1)
@@ -107,6 +120,8 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_native_audio(self) -> "Settings":
+        if self.endpointing_min_delay > self.endpointing_max_delay:
+            raise ValueError("endpointing min delay cannot exceed max delay")
         if "native_capture_pipe" not in self.model_fields_set:
             self.native_capture_pipe = rf"\\.\pipe\{self.native_pipe_prefix}.capture"
         if "native_render_pipe" not in self.model_fields_set:

@@ -1,4 +1,4 @@
-import { Activity, AudioLines, Bot, Boxes, Menu, Radio, X } from 'lucide-react'
+import { Activity, AudioLines, Bot, Boxes, Gauge, Menu, Radio, X } from 'lucide-react'
 import { lazy, Suspense, useState } from 'react'
 import { NavLink, Navigate, Route, Routes } from 'react-router-dom'
 
@@ -7,6 +7,7 @@ const Providers = lazy(() => import('./pages/Providers').then(module => ({ defau
 const AudioLab = lazy(() => import('./pages/AudioLab').then(module => ({ default: module.AudioLab })))
 const ModelLab = lazy(() => import('./pages/ModelLab').then(module => ({ default: module.ModelLab })))
 const SessionTest = lazy(() => import('./pages/SessionTest').then(module => ({ default: module.SessionTest })))
+const Benchmarks = lazy(() => import('./pages/Benchmarks').then(module => ({ default: module.Benchmarks })))
 
 const navigation = [
   { to: '/overview', label: '概览', icon: Activity },
@@ -14,6 +15,7 @@ const navigation = [
   { to: '/audio', label: '音频实验室', icon: AudioLines },
   { to: '/models', label: '模型实验室', icon: Bot },
   { to: '/session', label: '会话测试', icon: Radio },
+  { to: '/benchmarks', label: '基准测试', icon: Gauge },
 ]
 
 export function App() {
@@ -36,6 +38,7 @@ export function App() {
         <Route path="/audio" element={<AudioLab />} />
         <Route path="/models" element={<ModelLab />} />
         <Route path="/session" element={<SessionTest />} />
+        <Route path="/benchmarks" element={<Benchmarks />} />
         <Route path="*" element={<Navigate to="/overview" replace />} />
       </Routes></Suspense></main>
     </div>
