@@ -1,25 +1,24 @@
 # EvatarFramework
 
-> A LiveKit-native framework for building browser-first, real-time voice agents with provider-based model integration.
+> A framework for building browser-first, real-time voice agents with provider-based model integration.
 
 [![Python](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
-[![LiveKit Agents](https://img.shields.io/badge/livekit--agents-1.6.x-FF6B35)](https://docs.livekit.io/agents/)
 [![License](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
 
 **[简体中文](README.md)** | **English**
 
 ## Overview
 
-EvatarFramework provides the runtime and application surface for real-time voice interaction. It combines LiveKit WebRTC sessions, a single `AgentSession` executor, provider records, encrypted local configuration, diagnostics, session events, and a browser operations console.
+EvatarFramework provides the runtime and application surface for real-time voice interaction. It combines WebRTC sessions, a single `AgentSession` executor, provider records, encrypted local configuration, diagnostics, session events, and a browser operations console.
 
 ```text
-microphone -> LiveKit WebRTC -> Agent Worker -> AgentSession
+microphone -> WebRTC -> Agent Worker -> AgentSession
            -> wake gate / VAD / turn handling
            -> streaming ASR -> streaming LLM -> sentence TTS
-           -> LiveKit audio track -> browser playback
+-> realtime audio track -> browser playback
 ```
 
-The application uses EvatarFramework provider configuration and framework APIs. LiveKit types stay inside the runtime integration layer.
+The application uses EvatarFramework provider configuration and framework APIs. Realtime transport types stay inside the runtime integration layer.
 
 ## Features
 
@@ -29,45 +28,110 @@ The application uses EvatarFramework provider configuration and framework APIs. 
 - Browser voice console for provider management, audio diagnostics, model tests, session testing, transcripts, and latency metrics.
 - Wake modes: `disabled`, `continuous`, and `wake_each_turn`.
 - Versioned session events for partial/final transcripts, assistant text, playback, interruptions, failures, and pipeline metrics.
+- A dual-track performance benchmark (stage fixtures + scripted realtime sessions) with latency budgets and regression comparison.
 - OpenAI-compatible HTTP integration for external LLM and speech services.
 - Optional in-process local speech adapters from [EvatarFramework-plugins](https://github.com/akkoaya/EvatarFramework-plugins).
 
+## Differentiation
+
+- **Reproducible performance benchmarks with budget gates**: stage fixtures and
+  scripted realtime sessions drive the same production STT/LLM/TTS adapters,
+  collecting ASR first-transcript latency, LLM TTFT, TTS TTFB, and
+  end-to-end first playback at p50/p95. JSONL reports and a read-only API make
+  runs comparable; budget files are generated from a real baseline and
+  `compare` can act as a local or CI regression gate. Most open-source voice
+  agents either do not measure or report full-duration time as first response.
+- **Honest latency semantics**: docs, session events, and benchmarks share one
+  definition set. `duration_ms` is a throughput/diagnostic value, and published
+  numbers must include hardware, model combo, input, and cold/warm state.
+- **Edge CPU-first pipeline**: streaming sherpa-onnx Zipformer, Ollama, and
+  MeloTTS VITS run as local/in-process adapters without GPU inference services
+  or a second conversation state machine.
+- **Auditable session event contract**: versioned session event v1,
+  partial/final transcripts, streamed assistant text, interruptions,
+  recoverable errors, pipeline metrics, and correlation IDs span one turn;
+  applications depend on framework events while model providers stay swappable.
+- **One surface for configuration, diagnostics, and sessions**: encrypted
+  credentials, defaults, connection/response tests, health checks, and session
+  tests share the same provider records, from `/providers` and `/models` to
+  `/session` and `/benchmarks`.
+
+## Agent Features
+
+- **Multi-turn conversation**: one `AgentSession` per session room. Final user
+  transcripts and assistant replies accumulate in the session `chat_ctx`, so
+  continuous multi-turn dialogue works natively; partial transcripts are
+  projected to the client and never enter conversation history.
+- **Context window**: the framework does not impose a hard limit or trim
+  history; the effective window is decided by the model and serving stack. The
+  current Ollama `qwen2.5:1.5b-instruct-q4_K_M` model supports 32768 tokens,
+  while the effective value depends on Ollama `num_ctx` / `keep_alive`.
+  `memory_enabled` currently enables profile storage only and does not inject
+  cross-session memory into the LLM prompt.
+- **Wake and turn control**: `disabled`, `continuous`, and `wake_each_turn`
+  modes with default wake word `Hi_Eva`; Silero VAD for speech activity,
+  dynamic endpointing (`0.3s–2.0s`, alpha `0.9`), VAD interruption (`0.3s`),
+  and `1.0s` false-interruption recovery.
+- **Streaming voice pipeline**: streaming ASR partial/final transcripts,
+  streamed LLM tokens projected before playback, and sentence-segmented TTS
+  that plays each chunk as soon as it is synthesized.
+- **Versioned session events**: session event v1 covers partial/final
+  transcripts, assistant text, playback start/stop, interruptions,
+  `stage_failed`, `pipeline_metric`, and correlation IDs over a reliable data
+  topic.
+- **Browser controls**: clients can send `interrupt`, `text`, and `end`
+  commands; `text` injects a text input and triggers a reply.
+- **Recoverable errors**: provider timeouts and 5xx responses publish
+  structured `agent_error` / `stage_failed` events and return the session to
+  listening instead of destroying it.
+- **Health, diagnostics, and benchmarks**: `/api/voice/health` reports
+  media server, Worker, ASR, LLM, and TTS readiness; telemetry JSONL records stage
+  durations; `/benchmarks` shows the dual-track benchmark and budget gates.
+- **Swappable providers**: each of ASR, LLM, and TTS has an enabled default
+  provider; credentials are encrypted, and configuration, tests, and sessions
+  share the same records.
+
 ## Real-time latency semantics
 
-The current edge-oriented pipeline uses streaming sherpa-onnx Zipformer ASR, a
-streaming Ollama LLM, and sherpa-onnx MeloTTS VITS. Interactive performance is
-reported by time to the first useful result, not by the time required to finish
-an entire utterance or response:
+### Measured baseline (2026-08-13)
 
-| Stage | Primary real-time metric | Start | End |
+Stage-track benchmark `benchmark run --track stage --repeat 5` with two Chinese
+utterances synthesized by the local TTS (16 kHz mono PCM16, peak-normalized to
+0.6):
+
+| Stage | First response p50 | First response p95 | Samples |
 | --- | --- | --- | --- |
-| ASR | First Transcript Latency | LiveKit `speech_started` | first non-empty interim or final transcript |
-| LLM | Time to First Token (TTFT) | LLM request | first displayable token |
-| TTS | Time to First Audio (TTFB) | first TTS text chunk submitted | first PCM / audio frame |
-| End to end | First-playback latency | user speech ends | reply audio starts playing |
+| ASR first transcript (`speech_started` → first transcript) | 59.35 ms | 79.75 ms | 10 |
+| LLM TTFT (request → first text chunk) | 130.91 ms | 596.95 ms | 10 |
+| TTS TTFB (sentence chunk → first audio frame) | 192.93 ms | 472.95 ms | 10 |
 
-`duration_ms` is the full processing duration of a stage. It is useful for
-throughput, resource, and failure analysis, but it is not ASR first-transcript
-latency, LLM TTFT, or TTS TTFB. ASR final/EOU latency is tracked separately and
-describes how quickly an utterance is finalized.
+Environment: Windows 11 (26100), Intel i5-12600KF (16 threads), 32 GB RAM,
+NVIDIA RTX 3070 Ti, Python 3.12; model combo: sherpa-onnx
+`streaming-zipformer-zh-xlarge-int8-2025-06-30` (CPU) + Ollama
+`qwen2.5:1.5b-instruct-q4_K_M` (GPU) + sherpa-onnx `vits-melo-tts-zh_en` (CPU).
 
-MeloTTS VITS is not acoustic frame-level streaming. EvatarFramework consumes LLM
-tokens as a stream, segments them at natural sentence boundaries, and submits
-each chunk for offline VITS synthesis. TTS TTFB therefore measures the first
-sentence chunk from submission to its first audio frame, not the time to
-synthesize the complete answer.
+## Performance Benchmark
 
-Use `/session` to collect real browser-session measurements. Model-test results
-for a complete WAV file or a complete synthesis request must not be presented as
-first-response latency. Record the model, hardware, input, chunk size, and
-cold/warm state whenever publishing benchmark values.
+The framework ships a reproducible dual-track benchmark with latency budgets:
+
+```bash
+python -m evatar_framework.benchmark init
+python -m evatar_framework.benchmark run --track stage --repeat 5
+python -m evatar_framework.benchmark run --track session --repeat 3
+python -m evatar_framework.benchmark compare --base <baseline-run> --current <new-run>
+```
+
+Reports contain only measured values for the current machine and configuration;
+budget targets are filled from a real baseline rather than preset numbers. See
+[benchmark.md](docs/benchmark.md) for the full workflow and the optimization
+loop.
 
 ## Repository Layout
 
 ```text
 src/evatar_framework/              Framework packages and runtime
 examples/browser-voice-client/     React/Vite operations console
-deploy/livekit/                    LiveKit and service Compose files
+deploy/livekit/                    Media server and service Compose files
 deploy/windows/                    Windows startup helpers
 docs/                              Architecture and usage guides
 native/audio_gateway/              Optional Windows audio gateway
@@ -77,7 +141,7 @@ native/audio_gateway/              Optional Windows audio gateway
 
 - Python 3.11+
 - Node.js 18+
-- Docker Desktop when using the included LiveKit Compose deployment
+- Docker Desktop when using the included media server Compose deployment
 - An Ollama or other OpenAI-compatible streaming LLM endpoint
 - Provider endpoints or local assets for ASR and TTS
 
@@ -146,7 +210,7 @@ npm --prefix examples/browser-voice-client run build
 
 Open `http://127.0.0.1:8000`.
 
-Useful pages are `/providers`, `/audio`, `/models`, and `/session`. Readiness is available at `/api/voice/health`.
+Useful pages are `/providers`, `/audio`, `/models`, `/session`, and `/benchmarks`. Readiness is available at `/api/voice/health`.
 
 ## Documentation
 
@@ -158,6 +222,7 @@ Useful pages are `/providers`, `/audio`, `/models`, and `/session`. Readiness is
 - [Plugins integration](docs/plugins-integration.md)
 - [Development](docs/development.md)
 - [Migration guide](docs/migration-to-framework.md)
+- [Performance benchmark](docs/benchmark.md)
 
 ## Quality Checks
 

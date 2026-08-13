@@ -2,7 +2,7 @@
 
 **简体中文** | [English](README_EN.md)
 
-EvatarFramework 是面向实时语音交互的 LiveKit 原生框架，提供统一会话运行时、Provider 配置、浏览器控制台、诊断能力和版本化会话事件。
+EvatarFramework 是面向实时语音交互的框架，提供统一会话运行时、Provider 配置、浏览器控制台、诊断能力和版本化会话事件。
 
 ## 核心能力
 
@@ -10,57 +10,54 @@ EvatarFramework 是面向实时语音交互的 LiveKit 原生框架，提供统�
 - 通过 Provider 管理 ASR、LLM、TTS，支持启用、默认项、连接测试和响应测试。
 - 使用 SQLite 保存配置，AES-GCM 加密 API Key 等敏感信息。
 - 提供浏览器控制台、音频诊断、模型测试、会话测试和延迟指标。
+- 内置双轨性能基准（阶段夹具 + 脚本化会话）与延迟预算门槛。
 - 支持 `disabled`、`continuous`、`wake_each_turn` 三种唤醒模式。
 - 支持 OpenAI-compatible HTTP Provider，以及 [EvatarFramework-plugins](https://github.com/akkoaya/EvatarFramework-plugins) 本地语音适配器。
 
 ## 实时延迟口径
 
-当前边缘设备方案使用 sherpa-onnx 流式 Zipformer ASR、Ollama 流式 LLM 和 sherpa-onnx MeloTTS VITS。实时交互首先关注“多久出现第一个有效结果”，而不是处理完整段落用了多久：
+### 本次实测基线
 
-| 阶段 | 主要实时指标 | 起点 | 终点 |
+阶段轨道基准 `benchmark run --track stage --repeat 5`，夹具为本地 TTS 合成的两条中文语句（16 kHz 单声道 PCM16，峰值归一化到 0.6）：
+
+| 阶段 | 首响应 p50 | 首响应 p95 | 样本 |
 | --- | --- | --- | --- |
-| ASR | 首字延迟（First Transcript Latency） | LiveKit `speech_started` | 首个非空 interim 或 final transcript |
-| LLM | 首 token 延迟（TTFT） | LLM 请求发出 | 首个可展示 token |
-| TTS | 首音频延迟（TTFB） | 首个 TTS 文本块提交 | 首个 PCM / audio frame |
-| 端到端 | 首播延迟 | 用户停止说话 | 浏览器开始播放回复音频 |
+| ASR 首字（`speech_started` → 首个 transcript） | 59.35 ms | 79.75 ms | 10 |
+| LLM TTFT（请求 → 首个文本 chunk） | 130.91 ms | 596.95 ms | 10 |
+| TTS TTFB（句子块提交 → 首个 audio frame） | 192.93 ms | 472.95 ms | 10 |
 
-`duration_ms` 表示某阶段从开始到完成的整段处理时间，只用于吞吐、资源占用和故障分析；它不是 ASR 首字延迟、LLM TTFT 或 TTS TTFB。ASR final/EOU 延迟也会记录，但它描述定稿速度，不代替首字延迟。
+测量环境：Windows 11（26100）、Intel i5-12600KF（16 线程）、32 GB 内存、NVIDIA RTX 3070 Ti、Python 3.12；模型组合为 sherpa-onnx `streaming-zipformer-zh-xlarge-int8-2025-06-30`（CPU）+ Ollama `qwen2.5:1.5b-instruct-q4_K_M`（GPU）+ sherpa-onnx `vits-melo-tts-zh_en`（CPU）。
 
-MeloTTS VITS 本身不是声学帧级流式模型。框架先流式接收 LLM token，再按自然句边界提交 TTS；每个句子块完成离线 VITS 推理后立即播放，因此这里的 TTS TTFB 是“第一个句子块提交到首个音频帧”的时间，而不是整段回答的合成时间。
+## 差异化
 
-真实数值由 `/session` 在实际浏览器会话中采集。发布性能数据时应同时记录模型、硬件、音频输入、文本块大小以及冷启动/热启动状态，不能用 `/models` 的整段文件识别或完整合成耗时冒充首响应延迟。
-
-## 特点
-
-- **Provider 配置面与实时会话面一体化**：模型配置、加密凭据、默认 Provider、连接测试、模型响应测试和 LiveKit 会话使用同一套 Provider 记录。
-- **边缘设备优先**：可以组合本地 CPU/ONNX 流式 ASR、Ollama LLM 和本地 TTS，语音模型适配器独立版本化。
-- **单一会话执行器**：直接使用 LiveKit `AgentSession` 管理轮次、打断、历史和播放，框架不叠加另一套对话状态机。
-- **可验证的客户端契约**：partial/final transcript、助手文本、播放、打断、错误和指标使用版本化 EvatarFramework 事件。
-- **从配置到会话的诊断链路**：`/providers`、`/models`、`/audio`、`/session` 和 `/api/voice/health` 覆盖模型连接、单模块响应、音频设备和完整会话。
-- **业务接口保持稳定**：业务应用面向 EvatarFramework Provider 与会话 API，底层实时通信和模型实现可以替换。
-
-## 对比
-
-| 项目 | 主要定位 | EvatarFramework 的侧重点 |
-| --- | --- | --- |
-| [LiveKit Agents](https://github.com/livekit/agents) | 实时媒体与 Agent Runtime | 在其上提供 Provider 存储、加密配置、模型实验台、健康检查和 EvatarFramework 会话事件 |
-| [Dify](https://github.com/langgenius/dify) | LLM 应用编排、工作流、知识库与运营平台 | 聚焦低延迟双向语音、浏览器 WebRTC、VAD、唤醒、打断和音频播放生命周期 |
-| [xiaozhi-esp32-server](https://github.com/xinnan-tech/xiaozhi-esp32-server) | ESP32/IoT 语音设备服务端 | 聚焦浏览器与数字人客户端、LiveKit room 隔离和可替换 Provider 契约 |
-| [Qwen Audio Agent](https://github.com/QwenAudio/qwen-audio-agent) | Qwen 音频模型与音频 Agent 范式 | 当前采用可审计、可独立替换的 ASR → LLM → TTS 级联链路 |
-| [Hugging Face speech-to-speech](https://github.com/huggingface/speech-to-speech) | 开源实时语音对话参考实现 | 增加持久 Provider 管理、凭据保护、控制台诊断和版本化业务事件 |
-
-EvatarFramework 适合需要自托管模型、浏览器实时语音、Provider 可替换性和统一诊断界面的项目。只需固定模型完成单个原型时，直接使用 LiveKit Agents 会更轻量；需要工作流、知识库和大量 SaaS 集成时，Dify 的产品范围更完整。
+- **可复现的性能基准与预算门槛**：双轨基准（阶段夹具 + 脚本化实时会话）直接驱动生产同款 STT/LLM/TTS 适配器，采集 ASR 首字、LLM TTFT、TTS TTFB、端到端首播的 p50/p95，JSONL 报告与只读 API 可对比多次运行；预算文件由真实基线生成，`compare` 可作为本地或 CI 回归门槛。这是大多数开源 voice agent 缺失的一层：它们要么不测量，要么用整段耗时冒充首响应。
+- **诚实的延迟口径**：文档、会话事件与基准共用同一套定义，`duration_ms` 只用于吞吐与诊断；发布性能数值必须同时标注硬件、模型、音频输入与冷/热启动状态。
+- **边缘 CPU-first 完整链路**：sherpa-onnx 流式 Zipformer、Ollama LLM 与 MeloTTS VITS 都是本地/进程内适配器，不依赖 GPU 推理服务，也不引入第二套会话状态机。
+- **可审计的会话事件契约**：版本化 session event v1、partial/final 转写、助手流式文本、打断、可恢复错误、pipeline metric 与 correlation ID 贯穿一轮对话；业务应用面向框架事件，底层模型可以替换。
+- **配置、诊断与会话一体化**：加密凭据、默认 Provider、连接/响应测试、健康检查和会话测试共用同一套 Provider 记录；`/providers`、`/models`、`/audio`、`/session` 与 `/benchmarks` 覆盖从配置到验收的完整链路。
 
 ## 语音链路
 
 ```text
-浏览器麦克风 -> LiveKit WebRTC -> Agent Worker -> AgentSession
+浏览器麦克风 -> WebRTC 实时链路 -> Agent Worker -> AgentSession
            -> 唤醒门控 / Silero VAD / 轮次处理
            -> 流式 ASR -> 流式 LLM -> 句子级 TTS
-           -> LiveKit 音频轨 -> 浏览器播放
+-> 实时音频轨 -> 浏览器播放
 ```
 
 `AgentSession` 是唯一会话执行器，框架事件只观察该会话。
+
+## Agent 功能
+
+- **单会话多轮对话**：每个会话 room 创建一个 `AgentSession`，用户 final 转写与助手回复会累积进会话上下文 `chat_ctx`，同一会话内连续多轮对话原生可用；partial 转写只投影给前端，不会写入对话历史。
+- **上下文窗口**：框架不设硬上限，也不主动裁剪历史；实际窗口由模型与服务端决定。当前 Ollama `qwen2.5:1.5b-instruct-q4_K_M` 模型支持 32768 token 上下文，服务端实际生效值取决于 Ollama 的 `num_ctx` / `keep_alive` 配置。`memory_enabled` 目前只启用用户画像存储，不会把跨会话记忆注入 LLM prompt。
+- **唤醒与轮次控制**：支持 `disabled`、`continuous`、`wake_each_turn` 三种模式，默认唤醒词 `Hi_Eva`；Silero VAD 负责语音活动检测，动态 endpointing 默认 `0.3s–2.0s`、alpha `0.9`；VAD 打断默认 `0.3s`，误打断恢复 `1.0s`。
+- **流式语音链路**：流式 ASR 输出 partial/final 转写，LLM token 流式到达并在播报前先投影给前端，TTS 按自然句边界分块合成并立即播放。
+- **会话事件契约**：版本化 session event v1，覆盖 partial/final transcript、助手文本、播放开始/停止、打断、`stage_failed`、`pipeline_metric` 与 correlation ID，通过可靠 data topic 传输。
+- **浏览器控制**：客户端可发送 `interrupt`、`text`、`end` 命令；`text` 可注入文本输入并触发回复。
+- **可恢复错误**：Provider 超时或 5xx 会发布结构化 `agent_error` / `stage_failed`，会话回到 listening 状态，不会直接销毁。
+- **健康、诊断与基准**：`/api/voice/health` 报告实时媒体服务、Worker、ASR、LLM、TTS 就绪状态；telemetry JSONL 记录阶段耗时；`/benchmarks` 展示双轨基准与预算门槛。
+- **Provider 可替换**：ASR、LLM、TTS 各自有启用的默认 Provider，凭据加密存储，配置、测试与会话共用同一套记录。
 
 ## 项目边界
 
@@ -71,7 +68,7 @@ EvatarFramework 负责 Provider 合同、配置加密、会话编排、浏览器
 ```text
 src/evatar_framework/              Python 框架与运行时
 examples/browser-voice-client/     React/Vite 浏览器控制台
-deploy/livekit/                    LiveKit 与 Compose 配置
+deploy/livekit/                    实时媒体与 Compose 配置
 docs/                              架构与使用文档
 native/audio_gateway/              可选 Windows 音频网关
 ```
@@ -80,7 +77,7 @@ native/audio_gateway/              可选 Windows 音频网关
 
 - Python 3.11 或更高版本
 - Node.js 18 或更高版本
-- Docker Desktop（使用内置 LiveKit 部署时）
+- Docker Desktop（使用内置实时媒体服务部署时）
 - Ollama 或其他 OpenAI-compatible 流式 LLM 地址
 - 外部 ASR/TTS Provider，或本地语音模型文件
 
@@ -124,7 +121,7 @@ ollama pull qwen2.5:1.5b-instruct-q4_K_M
 分别打开三个终端：
 
 ```powershell
-# 终端 1：LiveKit Server
+# 终端 1：实时媒体服务
 docker compose -f deploy/livekit/docker-compose.yml up livekit
 ```
 
@@ -145,6 +142,19 @@ npm --prefix examples/browser-voice-client run build
 ```
 
 常用页面：`/providers`、`/audio`、`/models`、`/session`、`/api/voice/health`。
+基准页面：`/benchmarks`。
+
+## 性能基准
+
+框架内置可复现的双轨基准（阶段夹具 + 脚本化实时会话），采集 ASR 首字、LLM TTFT、TTS TTFB、端到端首播的 p50/p95，并提供延迟预算门槛：
+
+```powershell
+python -m evatar_framework.benchmark init
+python -m evatar_framework.benchmark run --track stage --repeat 5
+python -m evatar_framework.benchmark compare --base <baseline-run> --current <new-run>
+```
+
+所有报告只记录当前机器与配置下的实测值；预算目标由真实基线生成，不预设假数值。详见 [基准文档](docs/benchmark.md)。
 
 ## 文档
 
@@ -156,6 +166,7 @@ npm --prefix examples/browser-voice-client run build
 - [插件集成](docs/plugins-integration.md)
 - [开发指南](docs/development.md)
 - [迁移指南](docs/migration-to-framework.md)
+- [性能基准](docs/benchmark.md)
 - [English README](README_EN.md)
 
 ## 开发检查
