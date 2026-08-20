@@ -228,6 +228,23 @@ class AgentSessionEventProjector:
             message=message,
         )
 
+    def speaker_identified(
+        self,
+        *,
+        speaker_id: str,
+        score: float,
+        source: str,
+        correlation_id: str | None = None,
+    ) -> SessionEvent:
+        return self._event(
+            EventKind.SPEAKER,
+            "speaker_identified",
+            speaker_id=speaker_id,
+            score=score,
+            source=source,
+            correlation_id=correlation_id,
+        )
+
     def pipeline_metric(
         self,
         *,

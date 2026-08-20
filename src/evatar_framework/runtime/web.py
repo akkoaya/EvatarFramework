@@ -1,4 +1,5 @@
 # mypy: disable-error-code="import-not-found,no-untyped-def,untyped-decorator"
+import asyncio
 from dataclasses import asdict
 from pathlib import Path
 from threading import Lock
@@ -7,16 +8,16 @@ from uuid import uuid4
 from ..core.config import Settings, WakeMode
 from ..integrations.livekit.tokens import create_room_token
 from ..providers.memory.store import MemoryStore, UserProfile
-from ..providers.speaker.store import RegistrationSession, SpeakerStore
+from ..providers.speaker.store import EcapaTDNNProvider, RegistrationSession, SpeakerStore
 from .benchmark_api import create_benchmark_router
-from .provider_api import create_provider_router, create_provider_service
+from .provider_api import _pcm_from_upload, create_provider_router, create_provider_service
 from .voice_health import collect_voice_health
 
 
 def create_app(settings: Settings | None = None):
     """Create the optional localhost API without importing FastAPI in core workers."""
     try:
-        from fastapi import FastAPI, HTTPException
+        from fastapi import FastAPI, File, HTTPException, UploadFile
         from fastapi.responses import FileResponse
         from fastapi.staticfiles import StaticFiles
         from pydantic import BaseModel, Field
@@ -28,6 +29,7 @@ def create_app(settings: Settings | None = None):
     config.ensure_data_dir()
     memory = MemoryStore(config.data_dir / "memory.sqlite3")
     speakers = SpeakerStore(config.data_dir / "speakers", config.speaker_embedding_dim)
+    voiceprint_provider = EcapaTDNNProvider()
     registrations: dict[str, RegistrationSession] = {}
     registration_lock = Lock()
     app = FastAPI(title="EvatarFramework Reference API", version="0.1.0")
@@ -56,6 +58,7 @@ def create_app(settings: Settings | None = None):
         identity: str = Field(min_length=1, max_length=128)
         wake_mode: WakeMode
         wake_word: str | None = Field(default=None, min_length=1, max_length=260)
+        voiceprint: bool = False
 
     class RegistrationRequest(BaseModel):
         user_id: str = Field(min_length=1, max_length=128)
@@ -94,6 +97,9 @@ def create_app(settings: Settings | None = None):
     @app.post("/api/token")
     def create_token(request: TokenRequest) -> dict[str, str]:
         room = f"{config.livekit_room}-{uuid4().hex}"
+        attributes: dict[str, str] = {}
+        if request.voiceprint:
+            attributes["voiceprint"] = "1"
         try:
             token = create_room_token(
                 config,
@@ -106,6 +112,7 @@ def create_app(settings: Settings | None = None):
                     else (request.wake_word or config.wake_word).strip()
                 ),
                 room=room,
+                extra_attributes=attributes,
             )
         except RuntimeError as exc:
             raise HTTPException(status_code=503, detail="livekit-api is not installed") from exc
@@ -150,6 +157,35 @@ def create_app(settings: Settings | None = None):
                 raise HTTPException(status_code=404, detail="registration not found")
             collected = registration.add(request.embedding)
             return {"user_id": user_id, "collected": collected, "complete": registration.complete}
+
+    @app.post("/api/registrations/{user_id}/utterances")
+    async def add_utterance(user_id: str, audio: UploadFile = File(...)) -> dict[str, object]:  # noqa: B008
+        with registration_lock:
+            registration = registrations.get(user_id)
+            if registration is None:
+                raise HTTPException(status_code=404, detail="registration not found")
+        try:
+            payload = await audio.read(config.provider_max_response_bytes + 1)
+            if not payload or len(payload) > config.provider_max_response_bytes:
+                raise HTTPException(status_code=422, detail="audio is empty or exceeds the size limit")
+            pcm = _pcm_from_upload(payload, sample_rate=16000)
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(status_code=422, detail=f"invalid audio: {exc}") from exc
+        try:
+            embedding = await asyncio.to_thread(voiceprint_provider.embed, pcm, 16000)
+        except Exception as exc:
+            raise HTTPException(status_code=503, detail=f"voiceprint embedding failed: {exc}") from exc
+        with registration_lock:
+            registration = registrations.get(user_id)
+            if registration is None:
+                raise HTTPException(status_code=404, detail="registration not found")
+            try:
+                collected = registration.add(embedding.tolist())
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return {"user_id": user_id, "collected": collected, "complete": registration.complete}
 
     @app.post("/api/registrations/{user_id}/complete")
     def complete_registration(user_id: str) -> dict[str, bool]:

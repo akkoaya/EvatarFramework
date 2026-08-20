@@ -13,6 +13,7 @@ def create_room_token(
     wake_mode: WakeMode,
     wake_word: str | None = None,
     room: str | None = None,
+    extra_attributes: dict[str, str] | None = None,
 ) -> str:
     try:
         from livekit import api
@@ -27,6 +28,8 @@ def create_room_token(
     attributes: dict[str, str] = {"wake_mode": wake_mode, "client": client}
     if wake_word is not None:
         attributes["wake_word"] = wake_word
+    if extra_attributes:
+        attributes.update(extra_attributes)
     return (
         api.AccessToken(settings.livekit_api_key, settings.livekit_api_secret)
         .with_identity(identity)

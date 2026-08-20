@@ -6,6 +6,7 @@ import os
 import threading
 import time
 from collections.abc import AsyncIterable, AsyncIterator
+from dataclasses import replace
 from typing import Any, cast
 from uuid import uuid4
 
@@ -281,6 +282,52 @@ def run_agent(settings: Settings | None = None) -> None:
         )
         vad = silero.VAD.load(force_cpu=True)
         selected = resolve_livekit_providers(create_provider_service(config))
+        if participant.attributes.get("voiceprint") == "1":
+            from ..integrations.livekit.voiceprint import VoiceprintSTT
+            from ..providers.speaker.store import (
+                EcapaTDNNProvider,
+                SessionSpeakerTracker,
+                SpeakerStore,
+            )
+
+            speakers = SpeakerStore(
+                config.data_dir / "speakers", config.speaker_embedding_dim
+            )
+
+            def on_speaker_identified(speaker_id: str, score: float, source: str) -> None:
+                emit_projected(
+                    projector.speaker_identified(
+                        speaker_id=speaker_id,
+                        score=score,
+                        source=source,
+                        correlation_id=turn_correlation_id,
+                    )
+                )
+
+            def on_speaker_error(exc: Exception) -> None:
+                logger.warning("voiceprint identification failed: %s", exc)
+                emit_projected(
+                    projector.stage_failed(
+                        stage="speaker",
+                        error_code="speaker_embedding_failed",
+                        retryable=True,
+                        correlation_id=turn_correlation_id,
+                        message=str(exc)[:240],
+                    )
+                )
+
+            selected = replace(
+                selected,
+                stt=VoiceprintSTT(
+                    stt=selected.stt,
+                    embed_provider=EcapaTDNNProvider(),
+                    store=speakers,
+                    tracker=SessionSpeakerTracker(config.speaker_match_threshold),
+                    threshold=config.speaker_match_threshold,
+                    on_identified=on_speaker_identified,
+                    on_error=on_speaker_error,
+                ),
+            )
         set_stt_speech_active = getattr(selected.stt, "set_speech_active", None)
         if callable(set_stt_speech_active):
             # Mark the VAD state as authoritative before the first audio frame.
