@@ -10,11 +10,21 @@ from livekit.plugins import openai
 from evatar_framework.integrations.livekit import providers as livekit_providers
 from evatar_framework.integrations.livekit import remote_stt
 from evatar_framework.integrations.livekit.providers import (
+    LLMResolutionContext,
     preload_external_plugins,
     preload_livekit_plugins,
+    register_livekit_llm_adapter,
     resolve_livekit_providers,
 )
-from evatar_framework.providers.contracts import Capability, ProviderContractError, ProviderWrite
+from evatar_framework.providers.contracts import (
+    AdapterDefinition,
+    Capability,
+    FieldKind,
+    FieldSchema,
+    ProviderContractError,
+    ProviderWrite,
+)
+from evatar_framework.providers.registry import register_adapter
 from evatar_framework.providers.secrets import AESGCMSecretStore
 from evatar_framework.providers.service import ProviderService
 from evatar_framework.providers.store import ProviderStore
@@ -277,3 +287,48 @@ def test_vendor_resolution_reports_missing_plugin_dependency(
     with pytest.raises(ProviderContractError) as caught:
         resolve_livekit_providers(service)
     assert caught.value.code == "dependency_unavailable"
+
+
+def test_application_llm_adapter_receives_session_context(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    adapter_id = f"test-harness-{tmp_path.name}"
+    register_adapter(
+        AdapterDefinition(
+            adapter_id,
+            Capability.LLM,
+            "Test harness",
+            (FieldSchema("api_key", FieldKind.SECRET, "API key"),),
+        )
+    )
+    captured: dict[str, object] = {}
+
+    def factory(provider: object, secrets: dict[str, str], module: object, context: object) -> object:
+        captured.update(provider=provider, secrets=secrets, module=module, context=context)
+        return SimpleNamespace(adapter=adapter_id)
+
+    register_livekit_llm_adapter(adapter_id, factory)
+    service = _service(tmp_path)
+    service.create(_write(Capability.LLM, adapter_id, {}))
+    context = LLMResolutionContext("room-1", "desktop-1", {"conversation_id": "chat-1"})
+    selected = livekit_providers.resolve_livekit_llm(service, openai=openai, context=context)
+    assert selected.adapter == adapter_id
+    assert captured["context"] == context
+
+
+def test_application_llm_adapter_requires_context(tmp_path: Path) -> None:
+    adapter_id = f"test-context-{tmp_path.name}"
+    register_adapter(
+        AdapterDefinition(
+            adapter_id,
+            Capability.LLM,
+            "Test context",
+            (FieldSchema("api_key", FieldKind.SECRET, "API key"),),
+        )
+    )
+    register_livekit_llm_adapter(adapter_id, lambda *_: object())
+    service = _service(tmp_path)
+    service.create(_write(Capability.LLM, adapter_id, {}))
+    with pytest.raises(ProviderContractError) as caught:
+        livekit_providers.resolve_livekit_llm(service, openai=openai)
+    assert caught.value.code == "resolution_context_required"

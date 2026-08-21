@@ -212,6 +212,7 @@ def run_agent(settings: Settings | None = None) -> None:
         from livekit.plugins import silero
 
         from ..integrations.livekit.providers import (
+            LLMResolutionContext,
             preload_external_plugins,
             preload_livekit_plugins,
             resolve_livekit_providers,
@@ -281,7 +282,14 @@ def run_agent(settings: Settings | None = None) -> None:
             on_wake=lambda: emit_projected(projector.wake_detected(source="browser")),
         )
         vad = silero.VAD.load(force_cpu=True)
-        selected = resolve_livekit_providers(create_provider_service(config))
+        selected = resolve_livekit_providers(
+            create_provider_service(config),
+            llm_context=LLMResolutionContext(
+                session_id=getattr(ctx.room, "name", participant.identity),
+                participant_identity=participant.identity,
+                participant_attributes=dict(participant.attributes),
+            ),
+        )
         if participant.attributes.get("voiceprint") == "1":
             from ..integrations.livekit.voiceprint import VoiceprintSTT
             from ..providers.speaker.store import (

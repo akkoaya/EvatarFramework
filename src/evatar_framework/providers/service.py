@@ -15,7 +15,7 @@ from .contracts import (
     ProviderWrite,
     validate_endpoint,
 )
-from .registry import ADAPTERS, validate_adapter
+from .registry import iter_adapters, validate_adapter
 from .secrets import SecretStore, merge_hidden_credentials
 from .store import ProviderStore
 
@@ -143,7 +143,7 @@ class ProviderService:
                         for field in adapter.fields
                     ],
                 }
-                for adapter in ADAPTERS
+                for adapter in iter_adapters()
             ]
         }
 

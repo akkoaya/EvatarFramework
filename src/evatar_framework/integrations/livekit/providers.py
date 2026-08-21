@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -13,6 +14,24 @@ class LiveKitProviders:
     stt: Any
     llm: Any
     tts: Any
+
+
+@dataclass(frozen=True, slots=True)
+class LLMResolutionContext:
+    session_id: str
+    participant_identity: str
+    participant_attributes: Mapping[str, str]
+
+
+LLMAdapterFactory = Callable[[Any, dict[str, str], Any, LLMResolutionContext], Any]
+_LLM_ADAPTER_FACTORIES: dict[str, LLMAdapterFactory] = {}
+
+
+def register_livekit_llm_adapter(adapter_id: str, factory: LLMAdapterFactory) -> None:
+    """Register a process-local LiveKit LLM factory owned by an application package."""
+    if not adapter_id or adapter_id in _LLM_ADAPTER_FACTORIES:
+        raise ProviderContractError("adapter_conflict", f"LLM adapter is already registered: {adapter_id}")
+    _LLM_ADAPTER_FACTORIES[adapter_id] = factory
 
 
 def preload_livekit_plugins() -> Any:
@@ -49,11 +68,13 @@ def preload_external_plugins() -> None:
         ) from exc
 
 
-def resolve_livekit_providers(service: ProviderService) -> LiveKitProviders:
+def resolve_livekit_providers(
+    service: ProviderService, *, llm_context: LLMResolutionContext | None = None
+) -> LiveKitProviders:
     openai = preload_livekit_plugins()
     return LiveKitProviders(
         stt=resolve_livekit_stt(service, openai=openai),
-        llm=resolve_livekit_llm(service, openai=openai),
+        llm=resolve_livekit_llm(service, openai=openai, context=llm_context),
         tts=resolve_livekit_tts(service, openai=openai),
     )
 
@@ -105,9 +126,22 @@ def resolve_livekit_stt(
     )
 
 
-def resolve_livekit_llm(service: ProviderService, *, openai: Any | None = None) -> Any:
+def resolve_livekit_llm(
+    service: ProviderService,
+    *,
+    openai: Any | None = None,
+    context: LLMResolutionContext | None = None,
+) -> Any:
     openai = openai or preload_livekit_plugins()
     llm, llm_secrets = service.resolve_default(Capability.LLM)
+    factory = _LLM_ADAPTER_FACTORIES.get(llm.adapter_id)
+    if factory is not None:
+        if context is None:
+            raise ProviderContractError(
+                "resolution_context_required",
+                f"{llm.adapter_id} requires a realtime session context",
+            )
+        return factory(llm, llm_secrets, openai, context)
     llm_kwargs: dict[str, Any] = {
         "model": llm.model,
         "base_url": llm.base_url,

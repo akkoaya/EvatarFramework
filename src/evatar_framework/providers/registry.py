@@ -140,11 +140,23 @@ ADAPTERS: tuple[AdapterDefinition, ...] = (
 )
 
 _BY_ID = {adapter.id: adapter for adapter in ADAPTERS}
+_EXTERNAL: dict[str, AdapterDefinition] = {}
+
+
+def register_adapter(adapter: AdapterDefinition) -> None:
+    """Register an application-owned adapter without mutating framework globals implicitly."""
+    if adapter.id in _BY_ID or adapter.id in _EXTERNAL:
+        raise ProviderContractError("adapter_conflict", f"adapter is already registered: {adapter.id}")
+    _EXTERNAL[adapter.id] = adapter
+
+
+def iter_adapters() -> tuple[AdapterDefinition, ...]:
+    return ADAPTERS + tuple(_EXTERNAL.values())
 
 
 def get_adapter(adapter_id: str) -> AdapterDefinition:
     try:
-        return _BY_ID[adapter_id]
+        return _BY_ID.get(adapter_id) or _EXTERNAL[adapter_id]
     except KeyError as exc:
         raise ProviderContractError(
             "unknown_adapter", f"unsupported adapter: {adapter_id}"
